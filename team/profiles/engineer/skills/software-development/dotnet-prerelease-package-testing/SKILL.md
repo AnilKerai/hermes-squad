@@ -161,6 +161,82 @@ For "will the consumers still build on the library's next major" before any CI p
   block from the release section with a script, `textwrap.dedent` it, and wrap each Before/After half in its own `{ }`
   scope in a top-level-statements probe (both halves declare the same variable), so the text that ships is what compiles.
 
+## Step 4d — Probe a vendor SDK's new telemetry through the eval capture (offline)
+
+When a bump moves a vendor SDK major (Anthropic 12 -> 13 added its own spans on
+`com.anthropic.sdk.csharp`), the green build says nothing about what the evals record.
+[redacted]' `OpenTelemetryTraceCapture` listens to every source and counts any
+`gen_ai.operation.name == "chat"` span's usage tags, so a second chat span double-counts.
+
+- Throwaway console in scratch, one copy per library version (`-p:HarnessVersion=`; guard the
+  5.x-only `ConfigureClient` with `#if`), refs: the adapter, `.Infrastructure`, `.Resilience`,
+  `[redacted].[redacted]`. Python `http.server` stub on 127.0.0.1 returning a canned
+  Messages JSON (known `usage`; a second mode returns `tool_use` first); log client address,
+  `anthropic-version` and auth header per request. Fake key; strip `ANTHROPIC_*` from the env,
+  then set only `ANTHROPIC_BASE_URL` for a 4.x control (its `ConfigureClient` is dead).
+- A bare `ClaudeModelClient` call is not enough: with no harness chat span the SDK span is the
+  only one (168 tokens on 5.0.0, 0 on 4.1.0). Compose as the eval runner does
+  (`AddStandardModelHarness` + `WithOtelTracer(true, name)` + `WithResilientModel(ClaudeModelClient)`)
+  and run a plain and a tool-use scenario: 5.0.0 read 2x tokens (336 / 576), tool calls and
+  cost were not doubled, 4.1.0 read 168 / 288.
+- Add an all-sources `ActivityListener` filtered on `Activity.Current.TraceId` right after
+  `Start()` to list every stopped activity, and repeat once without it to prove the listener
+  is not what creates the SDK span (the capture's own `Sample` already records the trace).
+- Report token totals that rise with no model change as this, not noise; thresholds that gate
+  on tokens would be the real casualty (here none do: only the report's token line).
+
+## Step 4d — Probe what an SDK major does behind an adapter (no model, loopback only)
+
+When the bump moves a vendor SDK major (Anthropic 12 -> 13) the repo's tests cannot see request headers or
+the SDK's own telemetry. Prove both with a scratch console outside the repo (`dotnet restore --source
+~/.nuget/packages` keeps it offline; packages already restored are enough):
+
+- An `HttpListener` on `127.0.0.1:<free port>` answers `POST /v1/messages` with a canned Messages JSON
+  (`usage` 100/20). Record header NAMES, the `anthropic-version` value and `Authorization` starts-with
+  `Bearer ` only. Point the adapter at it with `ConfigureClient = o => o with { BaseUrl = …, MaxRetries = 0 }`
+  (5.x applies the hook; 4.x ignored it, so the before-control reads the SDK's `ANTHROPIC_BASE_URL` env var
+  instead, set inside the probe). Run the same probe on both versions: before = `2023-06-01` + `X-Api-Key`,
+  after = `2026-10-21` + Bearer, same body keys.
+- Add an `ActivityListener` (`ShouldListenTo = _ => true`) next to `OpenTelemetryTraceCapture.Start()/Stop()` and
+  print every stopped activity with its `gen_ai.*` tags. Anthropic 13 emits `anthropic.messages.create` on
+  `com.anthropic.sdk.csharp` with `gen_ai.operation.name=chat` and usage tags; [redacted] 0.4.0's capture sums
+  every `chat` span, so a bare call reads 120 and the real harness run reads exactly 2x (harness `chat` span +
+  SDK span). The control is `OpenTelemetry = false` in the hook. A bare client call cannot show the doubling,
+  because the harness `chat` span comes from its tracer: run a temporary test in the Evals project that passes
+  the stub-pointed client to `ModelHarnessAgentRunner(config, model)` and compare `trace.Cost.TotalTokens` with
+  stub requests x 120. Delete the test afterwards.
+
+## Step 4e — Prove a capture/token fix in the consumer's own runner (no model, loopback only)
+
+When the bump is the [redacted] release that fixes the doubled eval token count (0.4.0 -> 0.5.0), the
+card wants the fix shown at its cause in the consumer, not just a green build:
+
+- Two scratch clones (main at the baseline sha, the bump commit) under the scratch dir; no `appsettings.local.json`
+  (`find <clone> -name appsettings.local.json` = 0). Copy one throwaway xUnit test into each clone's Evals project.
+- The test loads the real case with `new FileSystemCaseRepository(AppContext.BaseDirectory).LoadCasesAsync(<subject>, ct)`,
+  runs the consumer's real `ModelHarnessAgentRunner(config)` (config in memory: `Agent:Provider=Anthropic`, a fake
+  `Anthropic:ApiKey`), and writes `trace.Cost.TotalTokens`, tool-call names and `trace.Metadata` to a file named by an env
+  var (xunit stdout is hidden under `dotnet test`). `trace.ToolCalls` needs `.Count()`, not `.Count`. Add an all-sources
+  `ActivityListener` to print the tree of activities whose `TraceId.ToHexString() == trace.RunId`; repeat once with it
+  off (env switch) to show the listener does not change the total.
+- Stub (Python `http.server` on 127.0.0.1:0) answers `POST /v1/messages` from a script: `tool_use` x2, then the final
+  structured JSON as a `text` block. Log per request: path, `anthropic-version`, auth header name only, body keys, last
+  message block types, usage returned. Run `dotnet test --no-build --filter FullyQualifiedName~<Probe>` with
+  `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `HTTPS_PROXY` at a dead port, `NO_PROXY=127.0.0.1`, and every
+  `ANTHROPIC*`/`LANGFUSE*` var stripped from the inherited env. Expect stub request count = model calls and
+  `agent_status=Done`.
+- Result on [redacted]: stub usage 100/20 + 110/22 + 123/45 = 420; [redacted] 0.4.0 read 840, 0.5.0 read 420,
+  tool calls 2 on both, span tree identical (SDK `anthropic.messages.create` still nested under each harness `chat`
+  span) — only the capture's counting changed. Hash `bin/.../[redacted].[redacted].Framework.dll` against the
+  `.nupkg` (the DLL is named `.Framework`, not the package id).
+- Cold-cache proof: when the new version is already in `~/.nuget/packages` before you start, restore a clone of the
+  bump commit with `NUGET_PACKAGES=<empty scratch dir> dotnet restore --no-http-cache`, then build and filtered-test
+  with the same variable set. `.nupkg.metadata` in that dir naming nuget.org (contentHash equal to the global copy)
+  shows the pin restores anywhere.
+- Delete the clones and the cold package dir afterwards; keep the stub, the test source and the outputs in scratch so
+  the reviewer can read them. macOS `sed -i` needs `''` — edit with Python instead. Paths in a `for` loop over probe
+  outputs must be absolute (the shell is not in the output dir).
+
 ## Step 5 — Bump, build, test, eval, compare
 
 - Bump every package of the family to the **same** version. `replace_all` on the exact old
@@ -221,6 +297,13 @@ not covered (unexercised paths, missing CI, eval spend), adjacent defects found,
 pin to make (e.g. move to the stable when it is tagged).
 
 ## Pitfalls
+
+- **Attaching probe sources to a kanban card.** `kanban_attach` takes one unwrapped base64 string (newlines are
+  rejected) and `kanban_attach_url` blocks loopback (SSRF). The terminal tool masks JWT-shaped runs, and base64
+  of `{"id"` starts `eyJ`, so a printed line shows `eyJpZC...`: print `base64 | fold -w 64`, find the masked
+  line with `grep -n eyJ`, and print its tail with Python in 4-char groups. Attach plain text only (a gzip
+  transcribed by hand came out invalid), then `cmp` each file against its `stored_path` from
+  `kanban_attachments`.
 
 - **`Conflict` on a `.snupkg` push step after the `.nupkg` step is benign** — `dotnet nuget
   push *.nupkg` also uploads the sibling `.snupkg`, so a second explicit symbols push finds

@@ -68,6 +68,10 @@ grep -rl --include=*.csproj --include=Directory.Packages.props "<PackageId>" ~/g
   ```bash
   awk '/^## \[<new>\]/{p=1} /^## \[<current>\]/{p=0} p' CHANGELOG.md | grep -E '^## |^### |^- \*\*'
   ```
+- **Map a pinned version to its source commit from the nuspec**, not from MinVer height:
+  `grep -o '<repository[^>]*>' ~/.nuget/packages/<id>/<V>/<id>.nuspec` shows `commit="…"`.
+  When the old prerelease and the new release carry the same commit, the bump is a version
+  stamp only and no library change reaches the consumer. Say so instead of reading a log.
 - **Report adjacent consumer defects the change makes relevant, but do not fix them in the
   bump** — e.g. consumer code that calls the model directly and treats a null, unparseable or
   refused response as success. Offer the fix as a separate change.
@@ -153,6 +157,18 @@ done
   not the library — name the cases that moved.
 - State when the changed code path was **not exercised** by the run (e.g. no cut-short
   responses), so a green result is not oversold.
+- **[redacted] bump (0.3.0+ loads case files strictly):** prove the consumer's cases still load
+  without paid runs. Use a scratch console on the new package that calls
+  `new FileSystemCaseRepository(<evals output dir>).LoadCasesAsync("<dataset>")` and then
+  `CaseValidator.Validate(cases, tools, evaluators)`, passing `ToolDefinition(name, "", default)` for each
+  of the agent's tool names and the evaluators from `AddAgentEvals()`. In an xUnit-suite consumer,
+  `--filter "Category=[redacted]" --list-tests` also proves loading (one `Case` row per loaded case).
+  - **Then prove coverage, not just loading.** Print, per case, the Outcome-layer evaluators whose
+    `AppliesTo` is true, plus a negative control (a scratch copy of one case with `outcome_type`
+    misspelt) that must be the only case with none. A case no evaluator applies to gets zero
+    outcome evaluations and is silently left out of `report.md`.
+  - Read the package source at the release tag (`git show v<X>:<path>`), not the library's local
+    `main`, which may be ahead of the published version.
 - **Do not re-run paid evals when the code is identical.** After a merge compare trees
   (`[ "$(git rev-parse origin/main^{tree})" = "$(git rev-parse <tested-sha>^{tree})" ]`); for a
   release tag, `git diff --stat <tested-sha> v<X>` showing only `CHANGELOG.md` is the same

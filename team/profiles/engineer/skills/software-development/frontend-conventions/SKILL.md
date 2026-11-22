@@ -16,6 +16,8 @@ Defaults for this user's UI work. **The repo's AGENTS.md/CLAUDE.md and existing 
 - Component tests with **bUnit** (plus the repo's xUnit/Shouldly stack). Test rendered behaviour (markup, events, state changes), not private methods.
 - Keep logic out of `.razor` markup: put it in code-behind or services so it's testable ([redacted] has a separate `Tests.Ui.Logic` project for this).
 - Respect render mode and auth as the app sets them up. Call APIs through the existing typed clients/services.
+- **.NET 11 SectionRegistry warning.** A `<PageTitle>`/`<HeadContent>` in a page with `@rendermode InteractiveServer` targets a static `<HeadOutlet />` across a render-mode boundary: the warning is logged on `GET /` and the title is served twice. Keep one static `<title>` in `App.razor` and drop the `<PageTitle>`, or give `HeadOutlet` the same `@rendermode` and drop the static `<title>`.
+- **Testing a rendered page without bUnit or Mvc.Testing.** Build a `WebApplication` in the test with in-memory config only (`Configuration.Sources.Clear()`), `Listen(IPAddress.Loopback, 0)` (not `ListenLocalhost(0)`), an ephemeral data-protection provider, a logger provider that captures warnings, then `MapRazorComponents<App>()` and `GET /` on `app.Urls.First()`. It needs no extra package when the test project references the Web SDK project.
 
 ## .NET MAUI ([redacted])
 - Follow the existing MVVM structure. Platform-specific code goes behind an interface. Note in the handoff which platforms you actually built (Mac host: typically maccatalyst/iOS).
