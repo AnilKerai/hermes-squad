@@ -48,7 +48,9 @@ HERMES_REQUIRES = ">=0.22.0"
 # one-off local scripts that aren't part of the distribution.
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "*.bak*", ".usage.json*",
                               ".*_state.json", "research_wiki_seed_start.sh", "handbook_layout.py",
-                              "handbook_migrate.py", "midwest_summit_watch.py")
+                              "handbook_migrate.py", "midwest_summit_watch.py",
+                              # per-card cron gates (copies of sdlc-review's card_watch_gate.py) and their state
+                              "watch_*_t_*.py", ".card_watch_*.json")
 KANBAN_KEYS = [
     ("kanban.orchestrator_profile", "empty: each team's lead owns its own cards"),
     ("kanban.default_assignee", "unassigned cards go to the dev lead"),
