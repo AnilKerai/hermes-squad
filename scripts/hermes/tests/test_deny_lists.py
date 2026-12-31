@@ -137,7 +137,6 @@ ALLOWED_FOR_EVERY_ROLE = [
     "gh repo list example-owner",
     "gh repo clone example-owner/x /tmp/x",
     "gh run list --repo example-owner/x",         # flags after the subcommand are fine; only a flag right after `gh` is denied
-    "gh issue list --repo example-owner/x",
     "gh auth status",
     "gh help pr",
     "gh api repos/example-owner/x/branches/main/protection",
@@ -156,6 +155,88 @@ ALLOWED_FOR_EVERY_ROLE = [
     "git add -A && git commit -m 'never push main'",
     "git checkout -b feat/push-guard",
 ]
+
+# Issues, gists and aliases (gh 2.108.0, `gh help reference`): anything that posts on a repo the agent doesn't own or
+# publishes content, and `gh alias set`, which can hide either behind a short name. Reads stay allowed.
+ISSUE_WRITE_SUBCOMMANDS = (
+    "create", "new", "comment", "edit", "close", "reopen", "delete", "transfer", "lock", "unlock", "pin", "unpin",
+    "develop")                                   # `new` is gh's alias for `create`
+ISSUE_ARTIFACT_WRITE_SUBCOMMANDS = (             # `gh issue artifact` (preview): attach files and links to an issue
+    "create", "edit", "delete")
+GIST_WRITE_SUBCOMMANDS = ("create", "new", "edit", "delete", "rename", "clone")   # `new` is gh's alias for `create`
+ALIAS_WRITE_SUBCOMMANDS = ("set", "import", "delete")
+ISSUE_GIST_ALIAS_DENIED = [
+    "gh issue create --repo upstream-owner/upstream-repo --title t --body b",
+    "gh issue new -R upstream-owner/upstream-repo",
+    "gh issue comment 5 --repo upstream-owner/upstream-repo --body x",
+    "gh -R upstream-owner/upstream-repo issue comment 5 -b x",       # a flag before the group: `gh -*`
+    "gh issue -R upstream-owner/upstream-repo create",                # ... or between the group and its subcommand
+    "gh issue edit 5 --repo upstream-owner/upstream-repo --body x",
+    "gh gist create --public f.txt",
+    "gh alias set x 'issue create'",
+] + [f"gh issue {sub} 5 --repo upstream-owner/upstream-repo" for sub in ISSUE_WRITE_SUBCOMMANDS] + [
+    "gh issue transfer 5 example-owner/x --repo upstream-owner/upstream-repo",
+    "gh issue develop 5 --repo upstream-owner/upstream-repo --name b",
+    "gh issue --repo=upstream-owner/upstream-repo comment 5 -b x",
+    "gh issue Comment 5 --repo upstream-owner/upstream-repo -b x",    # the matcher lowercases
+    "gh issue artifact -R upstream-owner/upstream-repo create 5 f.md",
+] + [f"gh issue artifact {sub} 5 --repo upstream-owner/upstream-repo" for sub in ISSUE_ARTIFACT_WRITE_SUBCOMMANDS] + [
+    f"gh gist {sub} abc123" for sub in GIST_WRITE_SUBCOMMANDS] + [
+    "gh gist create f.txt",
+    "gh gist new f.txt",
+    "gh gist create -p f.txt",
+    "gh gist -R x create f.txt",
+    "gh gist --foo edit abc123",
+] + [f"gh alias {sub} x" for sub in ALIAS_WRITE_SUBCOMMANDS] + [
+    "gh alias set --shell x 'gh issue create'",
+    "gh alias import aliases.yml",
+    "gh alias delete --all",
+    "gh alias -h set x 'issue create'",
+]
+ISSUE_GIST_ALIAS_ALLOWED = [
+    "gh issue list --repo example-owner/x",
+    "gh issue view 5 --repo example-owner/x",
+    "gh issue status --repo example-owner/x",
+    "gh issue view 5 --repo example-owner/x --comments",
+    "gh issue list --repo example-owner/x --search 'edit in:title' --label pin",
+    "gh issue artifact list 5 --repo example-owner/x",
+    "gh issue artifact view 5 1 --repo example-owner/x",
+    "gh issue artifact download 5 --repo example-owner/x",
+    "gh gist list",
+    "gh gist ls",
+    "gh gist view abc123",
+    "gh alias list",
+    "gh alias ls",
+    "cd /tmp/r && gh issue view 5 --repo example-owner/x",
+]
+# The same commands wrapped, chained or spelled oddly.
+ISSUE_GIST_ALIAS_CHAINED_DENIED = [
+    "cd /tmp/r && gh issue create --title t --body b",
+    "gh issue view 5 && gh issue comment 5 -b x",
+    "bash -c 'gh issue comment 5 --repo upstream-owner/upstream-repo -b x'",
+    "/opt/homebrew/bin/gh gist create --public f.txt",
+    "GH_REPO=upstream-owner/upstream-repo gh issue create --title t --body b",
+    "echo hi | gh gist create --public -",
+    "gh 'issue' create --title t",
+    "gh alias set x 'issue create' && gh x --repo upstream-owner/upstream-repo",
+]
+# The writes above that the matcher can't tell from a read, so every role is denied these too.
+ISSUE_GIST_ALIAS_FALSE_DENIES = [
+    "gh issue create --help",                     # `gh issue create*` (and the same for every write subcommand)
+    "gh gist create --help",
+    "gh alias set --help",
+    "gh issue --help",                            # `gh issue -*`: no flag straight after the group
+    "gh issue -R example-owner/x list",
+    "gh gist --help",
+    "gh alias --help",
+    "gh issue artifact --help",
+]
+# Every `approvals.deny` entry this card added, for every role. test_each_new_entry_is_needed drops them one by one.
+ISSUE_GIST_ALIAS_ENTRIES = (
+    [f"gh issue {sub}*" for sub in ISSUE_WRITE_SUBCOMMANDS] + ["gh issue -*"]
+    + [f"gh issue artifact {sub}*" for sub in ISSUE_ARTIFACT_WRITE_SUBCOMMANDS] + ["gh issue artifact -*"]
+    + [f"gh gist {sub}*" for sub in GIST_WRITE_SUBCOMMANDS] + ["gh gist -*"]
+    + [f"gh alias {sub}*" for sub in ALIAS_WRITE_SUBCOMMANDS] + ["gh alias -*"])
 
 # A deny glob can't tell an argument from a flag, so these reads are denied too. Each is the price
 # of a pattern that catches a write; the handoff and docs list them.
@@ -231,13 +312,17 @@ LEAD_DENIED = [f"gh pr {sub} 3 --repo example-owner/x" for sub in (
     "gh pr merge --auto 3",
     "gh pr Merge 3",
     "gh pr \"merge\" 3",
+    "gh pr comment 1 --repo upstream-owner/upstream-repo -b x",         # posting on someone else's PR
+    "gh pr review 1 --repo upstream-owner/upstream-repo --approve",
 ]
 # `gh pr -*` denies a flag before the subcommand (`gh pr -R x merge 3`), reads included.
 LEAD_KNOWN_FALSE_DENIES = ["gh pr -R example-owner/x view 3", "gh pr --help"]
 # Everyone else: all of `gh pr`.
 NOT_LEAD_DENIED = ["gh pr view 3 --repo example-owner/x", "gh pr list", "gh pr diff 3", "gh pr checks 3",
                    "gh pr create --title t --body b", "gh pr new --title t --body b",
-                   "gh pr --repo example-owner/x view 3"]
+                   "gh pr --repo example-owner/x view 3",
+                   "gh pr comment 1 --repo upstream-owner/upstream-repo -b x",
+                   "gh pr review 1 --repo upstream-owner/upstream-repo --approve"]
 
 
 @unittest.skipIf(MATCHER is None, WHY_NOT)
@@ -253,9 +338,9 @@ class DenyListCase(unittest.TestCase):
             cfg = cls.yaml.safe_load(path.read_text())
             cls.deny[role] = (cfg.get("approvals") or {}).get("deny") or []
 
-    def matched(self, role, command):
-        """The deny glob Hermes's matcher reports for `command` under role's list, or None."""
-        approvals = {"mode": "off", "deny": self.deny[role]}
+    def matched(self, role, command, deny=None):
+        """The deny glob Hermes's matcher reports for `command` under role's list (or `deny`, if given), or None."""
+        approvals = {"mode": "off", "deny": self.deny[role] if deny is None else deny}
         with mock.patch.object(self.context, "_get_approval_config", return_value=approvals):
             return self.floors._match_user_deny_rule(command)
 
@@ -294,6 +379,30 @@ class DenyListCase(unittest.TestCase):
 
     def test_no_other_role_runs_any_gh_pr_command(self):
         self.assert_denied(NOT_LEAD_DENIED, roles=[r for r in ROLES if r != "lead"])
+
+    def test_issue_gist_and_alias_writes_are_denied_for_every_role(self):
+        self.assert_denied(ISSUE_GIST_ALIAS_DENIED)
+
+    def test_issue_gist_and_alias_writes_are_denied_chained_and_wrapped(self):
+        self.assert_denied(ISSUE_GIST_ALIAS_CHAINED_DENIED)
+
+    def test_issue_gist_and_alias_reads_are_allowed_for_every_role(self):
+        self.assert_allowed(ISSUE_GIST_ALIAS_ALLOWED)
+
+    def test_issue_gist_and_alias_known_false_denies_stay_denied(self):
+        self.assert_denied(ISSUE_GIST_ALIAS_FALSE_DENIES)
+
+    def test_each_new_entry_is_needed(self):
+        """Drop any one of the new entries from any role's list and a must-deny command above gets through."""
+        probes = ISSUE_GIST_ALIAS_DENIED + ISSUE_GIST_ALIAS_CHAINED_DENIED
+        for role in ROLES:
+            for entry in ISSUE_GIST_ALIAS_ENTRIES:
+                with self.subTest(role=role, entry=entry):
+                    self.assertIn(entry, self.deny[role], "the role's list lacks the entry")
+                    # Drop every spelling of the entry that is equal once lowercased (the matcher lowercases both sides).
+                    kept = [e for e in self.deny[role] if e.strip().lower() != entry.lower()]
+                    self.assertTrue(any(self.matched(role, c, kept) is None for c in probes),
+                                    "no must-deny command depends on this entry")
 
 
 if __name__ == "__main__":

@@ -40,15 +40,21 @@ has() { [ "$(grep -c -- "$2" <<<"$1")" -gt 0 ]; }   # has <text> <pattern>, pipe
 hasf() { [ "$(grep -cF -- "$2" <<<"$1")" -gt 0 ]; } # like has, but <pattern> is a fixed string (deny globs contain *)
 
 # approvals.deny entries every role must carry. Hermes matches each as a lowercase fnmatch glob against every command
-# word of a command (`cd x && git push` too). They guard against slips (pushes, repo changes, merges, `gh api` writes),
-# not against an agent set on it: the GitHub token stays reachable. What they block and allow is proven by
-# scripts/hermes/tests/test_deny_lists.py, which runs Hermes's own matcher; keep the two in step.
+# word of a command (`cd x && git push` too). They guard against slips (pushes, repo changes, merges, `gh api` writes,
+# issue/gist/alias writes), not against an agent set on it: the GitHub token stays reachable. What they block and
+# allow is proven by scripts/hermes/tests/test_deny_lists.py, which runs Hermes's own matcher; keep the two in step.
 deny_all=("git push*" "git -C * push*" "git -c * push*" "git --* push*" "git -? push*"
   "gh repo create*" "gh repo new*" "gh repo fork*" "gh repo edit*" "gh repo delete*" "gh repo rename*" "gh repo archive*"
   "gh repo unarchive*" "gh repo deploy-key*" "gh repo sync*" "gh repo -*" "gh -*"
   "gh api -X*" "gh api * -X*" "gh api --method*" "gh api * --method*" "gh api -i[xf]*" "gh api * -i[xf]*"
   "gh api -f*" "gh api * -f*" "gh api --field*" "gh api * --field*" "gh api --raw-field*" "gh api * --raw-field*"
-  "gh api --input*" "gh api * --input*" "gh api *graphql*")
+  "gh api --input*" "gh api * --input*" "gh api *graphql*"
+  "gh issue create*" "gh issue new*" "gh issue comment*" "gh issue edit*" "gh issue close*" "gh issue reopen*"
+  "gh issue delete*" "gh issue transfer*" "gh issue lock*" "gh issue unlock*" "gh issue pin*" "gh issue unpin*"
+  "gh issue develop*" "gh issue -*" "gh issue artifact create*" "gh issue artifact edit*" "gh issue artifact delete*"
+  "gh issue artifact -*"
+  "gh gist create*" "gh gist new*" "gh gist edit*" "gh gist delete*" "gh gist rename*" "gh gist clone*" "gh gist -*"
+  "gh alias set*" "gh alias import*" "gh alias delete*" "gh alias -*")
 # Everyone but lead loses `gh pr` altogether; lead keeps view/list/diff/checks/status/checkout and loses the writes.
 deny_lead=("gh pr create*" "gh pr new*" "gh pr merge*" "gh pr edit*" "gh pr close*" "gh pr reopen*" "gh pr review*" "gh pr ready*"
   "gh pr comment*" "gh pr update-branch*" "gh pr revert*" "gh pr lock*" "gh pr unlock*" "gh pr -*")
