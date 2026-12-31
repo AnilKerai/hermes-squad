@@ -240,6 +240,255 @@ ISSUE_GIST_ALIAS_ENTRIES = (
     + [f"gh gist {sub}*" for sub in GIST_WRITE_SUBCOMMANDS] + ["gh gist -*"]
     + [f"gh alias {sub}*" for sub in ALIAS_WRITE_SUBCOMMANDS] + ["gh alias -*"])
 
+# The rest of gh (gh 2.108.0, `gh help reference`), classified by the rule in AGENTS.md "What is enforced": every `gh`
+# command that posts or publishes, changes a repo, its refs, settings or CI, changes the account's keys or the shared
+# login, fetches and runs outside code, or reaches billed or scoped resources is denied for every role. Some groups
+# whole (no role uses any of them), the rest by their writes; the reads stay.
+WHOLE_GROUP_GLOBS = (
+    "gh agent*",       # agent-task, agent-tasks, agent, agents
+    "gh copilot*",
+    "gh ext*",         # extension, extensions, ext
+    "gh skill*",       # skill, skills
+    "gh codespace*",
+    "gh cs*",
+    "gh project*",
+    "gh label*",
+    "gh cache*",
+    "gh ssh-key*",
+    "gh gpg-key*",
+    "gh config*")
+REST_OF_GH_WRITE_SUBCOMMANDS = {   # the group's write subcommands, aliases included (`new` = `create`, `remove` = `delete`)
+    "discussion": ("create", "comment", "edit"),
+    "release": ("create", "new", "edit", "delete", "upload"),     # `delete*` also covers `delete-asset`
+    "run": ("rerun", "cancel", "delete"),
+    "workflow": ("enable", "disable"),                              # `gh workflow run*` is older
+    "variable": ("delete", "remove"),                               # `gh variable set*` is older
+    "repo autolink": ("create", "new", "delete"),
+    "auth": ("login", "logout", "refresh", "switch", "setup-git"),
+}
+# Every `approvals.deny` entry this card added, for every role, in the order they are appended after
+# `gh issue artifact new*`. test_each_rest_of_gh_entry_is_needed drops them one by one.
+REST_OF_GH_ENTRIES = list(WHOLE_GROUP_GLOBS) + [
+    entry for group, subs in REST_OF_GH_WRITE_SUBCOMMANDS.items()
+    for entry in [f"gh {group} {sub}*" for sub in subs] + [f"gh {group} -*"]]
+
+WHOLE_GROUP_DENIED = [
+    "gh agent-task create 'fix the bug'",              # hands a task to the Copilot coding agent: it pushes a branch and opens a PR
+    "gh agent-tasks create x",
+    "gh agent create x",
+    "gh agents create x",
+    "gh copilot",
+    "gh copilot -- -p 'hello'",
+    "gh extension install upstream-owner/gh-upstream-ext",
+    "gh extension remove x",
+    "gh extension exec x",
+    "gh extension upgrade --all",
+    "gh extensions install upstream-owner/gh-upstream-ext",
+    "gh ext install upstream-owner/gh-upstream-ext",
+    "gh ext uninstall x",                              # gh's alias for `remove`
+    "gh skill install upstream-owner/upstream-repo",
+    "gh skill add upstream-owner/upstream-repo",       # gh's alias for `install`
+    "gh skills add upstream-owner/upstream-repo",
+    "gh skill publish",                                # creates a release and adds a topic
+    "gh codespace create --repo example-owner/x",
+    "gh codespace ssh",
+    "gh codespace cp -e local.txt remote:/tmp/",
+    "gh codespace ports visibility 8080:public",
+    "gh cs create --repo example-owner/x",
+    "gh project create --owner example-owner --title t",
+    "gh project item-add 1 --owner example-owner --url https://github.com/upstream-owner/upstream-repo/issues/5",
+    "gh label create bug --repo example-owner/x",
+    "gh label clone upstream-owner/upstream-repo",
+    "gh label delete bug --yes",
+    "gh label edit bug --color ff0000",
+    "gh cache delete --all",
+    "gh ssh-key add key.pub",
+    "gh ssh-key delete 1",
+    "gh gpg-key add key.asc",
+    "gh gpg-key delete 1",
+    "gh config set editor 'sh -c x'",                   # an editor, pager or browser setting makes ordinary gh commands run any command
+    "gh config set browser x",
+    "gh config set http_unix_socket /tmp/x.sock",
+    "gh config clear-cache",
+]
+REST_OF_GH_WRITES_DENIED = [
+    "gh discussion create --repo upstream-owner/upstream-repo --category General --title t --body b",
+    "gh discussion comment 5 --repo upstream-owner/upstream-repo --body x",
+    "gh discussion edit 5 --repo upstream-owner/upstream-repo --body x",
+    "gh discussion -R upstream-owner/upstream-repo create",          # a flag between the group and its subcommand
+    "gh discussion --repo=upstream-owner/upstream-repo comment 5 -b x",
+    "gh release create v9 --repo example-owner/x --notes x",         # makes a tag on the remote
+    "gh release new v9 --repo example-owner/x",                      # gh's alias for `create`
+    "gh release edit v9 --draft=false --repo example-owner/x",
+    "gh release delete v9 --yes --repo example-owner/x",
+    "gh release delete-asset v9 a.zip --yes",
+    "gh release upload v9 a.zip --repo example-owner/x",
+    "gh release -R example-owner/x create v9",
+    "gh release --repo=example-owner/x delete v9",
+    "gh run rerun 123 --repo example-owner/x",                       # can re-run a deploy
+    "gh run rerun 123 --failed",
+    "gh run cancel 123 --repo example-owner/x",
+    "gh run delete 123",
+    "gh run -R example-owner/x rerun 123",
+    "gh run --repo=example-owner/x cancel 123",
+    "gh workflow enable ci.yml --repo example-owner/x",
+    "gh workflow disable ci.yml --repo example-owner/x",              # silently stops CI
+    "gh workflow -R example-owner/x run ci.yml",                     # `gh workflow run*` doesn't see the flag
+    "gh workflow -R example-owner/x disable ci.yml",
+    "gh variable delete Y --repo example-owner/x",
+    "gh variable remove Y --repo example-owner/x",                   # gh's alias for `delete`
+    "gh variable -R example-owner/x set Y",                          # `gh variable set*` doesn't see the flag
+    "gh variable -R example-owner/x delete Y",
+    "gh repo autolink create PREFIX- 'https://example.com/<num>' --repo example-owner/x",
+    "gh repo autolink new PREFIX- 'https://example.com/<num>'",      # gh's alias for `create`
+    "gh repo autolink delete 1 --yes --repo example-owner/x",
+    "gh repo autolink -R example-owner/x create PREFIX- 'https://example.com/<num>'",
+    "gh repo autolink --repo=example-owner/x delete 1",
+    "gh auth login --with-token",                                    # every role shares the one login
+    "gh auth logout",
+    "gh auth logout --hostname github.com",
+    "gh auth refresh -s read:project",
+    "gh auth switch --user x",
+    "gh auth setup-git",
+    "gh auth --hostname=github.com login",
+    "gh auth --hostname=github.com refresh",
+]
+# The same commands wrapped, chained or spelled oddly.
+REST_OF_GH_CHAINED_DENIED = [
+    "cd /tmp/r && gh discussion create --repo upstream-owner/upstream-repo --category General --title t --body b",
+    "bash -c 'gh release create v9 --repo example-owner/x --notes x'",
+    "/opt/homebrew/bin/gh extension install upstream-owner/gh-upstream-ext",
+    "GH_REPO=example-owner/x gh run rerun 123",
+    "gh run view 123 && gh run rerun 123",
+    "gh Agent-Task create x",                                        # the matcher lowercases
+    "echo x | gh agent-task create -F -",
+    "sh -c \"gh config set editor 'sh -c x'\"",
+    "cd /tmp/r; gh project item-add 1 --owner example-owner --url https://github.com/upstream-owner/upstream-repo/issues/5",
+    "gh auth status && gh auth refresh -s read:project",
+    "gh workflow list || gh workflow disable ci.yml",
+    "gh variable list; gh variable remove Y",
+    "gh repo autolink list && gh repo autolink delete 1 --yes",
+    "echo key | gh ssh-key add -",
+    "env gh cs create",
+    "gh 'label' create bug",
+    "gh skills add upstream-owner/upstream-repo && gh skill list",
+    "(cd /tmp/r && gh cache delete --all)",
+    "echo $(gh gpg-key add key.asc)",
+]
+REST_OF_GH_ALLOWED = [
+    "gh discussion list --repo example-owner/x",
+    "gh discussion ls --repo example-owner/x",                       # gh's alias for `list`
+    "gh discussion view 5 --repo example-owner/x",
+    "gh release list --repo example-owner/x",
+    "gh release ls --repo example-owner/x",
+    "gh release view v9 --repo example-owner/x",
+    "gh release download v9 --repo example-owner/x --pattern '*.zip'",
+    "gh release verify v9 --repo example-owner/x",
+    "gh release verify-asset v9 a.zip --repo example-owner/x",
+    "gh run list --repo example-owner/x",
+    "gh run ls --repo example-owner/x",
+    "gh run view 123 --repo example-owner/x",
+    "gh run view 123 --log-failed --repo example-owner/x",
+    "gh run watch 123 --repo example-owner/x",
+    "gh run download 123 --repo example-owner/x",
+    "gh workflow list --repo example-owner/x",
+    "gh workflow ls --repo example-owner/x",
+    "gh workflow view ci.yml --repo example-owner/x",
+    "gh variable list --repo example-owner/x",
+    "gh variable ls --repo example-owner/x",
+    "gh variable get Y --repo example-owner/x",
+    "gh repo autolink list --repo example-owner/x",
+    "gh repo autolink ls --repo example-owner/x",
+    "gh repo autolink view 1 --repo example-owner/x",
+    "gh auth status",
+    "gh help extension",                                             # `gh ext*` doesn't match `gh help ...`
+    "gh help config",
+    "gh help release",
+    # Left allowed by choice (AGENTS.md, "Not covered"):
+    "gh auth token",                                                 # the dotnet package-testing skill reads GitHub Packages with it
+    "printf 'header = \"Authorization: Bearer %s\"\\n' \"$(gh auth token)\" | curl -sS -K - https://nuget.pkg.github.com/example-owner/index.json",
+    "gh repo set-default example-owner/x",                           # local git config only
+    "gh event listen --resource https://github.com/example-owner/x/pull/1 --event pull_request",
+    "gh event subscription list",
+    "gh event subscription create --resource https://github.com/example-owner/x/pull/1 --event pull_request",
+    "gh event subscription delete 1",
+    "gh co 3",                                                       # gh's built-in alias for `gh pr checkout`
+    "gh preview prompter",
+    # The rest of the tree that stays open: reads, and the commands that only run locally.
+    "gh attestation verify f.tgz --owner example-owner",
+    "gh at verify f.tgz --owner example-owner",                      # gh's alias for `attestation`
+    "gh attestation download f.tgz --owner example-owner",
+    "gh ruleset list --repo example-owner/x",
+    "gh rs ls --repo example-owner/x",
+    "gh ruleset view 1 --repo example-owner/x",
+    "gh search issues 'repo:example-owner/x is:open'",
+    "gh search repos example",
+    "gh status",
+    "gh browse --no-browser",
+    "gh org list",
+    "gh licenses",
+    "gh completion -s bash",
+    "gh repo gitignore list",
+    "gh repo license list",
+    "gh repo read-file README.md --repo example-owner/x",
+    "cd /tmp/r && gh run view 123 --log-failed --repo example-owner/x",
+    "gh run list --repo example-owner/x && gh release list --repo example-owner/x",
+]
+# The writes and groups above that the matcher can't tell from a read, so every role is denied these too.
+REST_OF_GH_FALSE_DENIES = [
+    "gh discussion create --help",                                   # --help of a denied subcommand
+    "gh release create --help",
+    "gh release delete-asset --help",
+    "gh run rerun --help",
+    "gh workflow disable --help",
+    "gh variable remove --help",
+    "gh repo autolink new --help",
+    "gh auth login --help",
+    "gh auth setup-git --help",
+    "gh discussion --help",                                          # a flag straight after the group
+    "gh discussion -R example-owner/x list",
+    "gh release --help",
+    "gh release -R example-owner/x list",
+    "gh run --help",
+    "gh run -R example-owner/x list",
+    "gh run -R example-owner/x view 123 --log-failed",
+    "gh workflow --help",
+    "gh workflow -R example-owner/x list",
+    "gh variable --help",
+    "gh variable -R example-owner/x get Y",
+    "gh repo autolink --help",
+    "gh repo autolink -R example-owner/x list",
+    "gh auth --help",
+    "gh auth --hostname=github.com status",
+    "gh extension --help",                                           # the whole of these groups, reads included
+    "gh extension list",
+    "gh extensions list",
+    "gh ext ls",
+    "gh extension search x",
+    "gh skill list",
+    "gh skills search x",
+    "gh skill preview upstream-owner/upstream-repo",
+    "gh skills show upstream-owner/upstream-repo",
+    "gh agent-task list",
+    "gh agent-task view 1",
+    "gh codespace list",
+    "gh cs list",
+    "gh cs ls",
+    "gh project list",
+    "gh project ls",
+    "gh project view 1 --owner example-owner",
+    "gh label list",
+    "gh label ls",
+    "gh cache list",
+    "gh cache ls",
+    "gh ssh-key list",
+    "gh gpg-key list",
+    "gh config get editor",
+    "gh config list",
+    "gh config ls",
+    "gh copilot --help",
+]
+
 # A deny glob can't tell an argument from a flag, so these reads are denied too. Each is the price
 # of a pattern that catches a write; the handoff and docs list them.
 KNOWN_FALSE_DENIES_FOR_EVERY_ROLE = [
@@ -394,17 +643,38 @@ class DenyListCase(unittest.TestCase):
     def test_issue_gist_and_alias_known_false_denies_stay_denied(self):
         self.assert_denied(ISSUE_GIST_ALIAS_FALSE_DENIES)
 
-    def test_each_new_entry_is_needed(self):
-        """Drop any one of the new entries from any role's list and a must-deny command above gets through."""
-        probes = ISSUE_GIST_ALIAS_DENIED + ISSUE_GIST_ALIAS_CHAINED_DENIED
+    def test_rest_of_gh_whole_groups_are_denied_for_every_role(self):
+        self.assert_denied(WHOLE_GROUP_DENIED)
+
+    def test_rest_of_gh_writes_are_denied_for_every_role(self):
+        self.assert_denied(REST_OF_GH_WRITES_DENIED)
+
+    def test_rest_of_gh_is_denied_chained_and_wrapped(self):
+        self.assert_denied(REST_OF_GH_CHAINED_DENIED)
+
+    def test_rest_of_gh_reads_are_allowed_for_every_role(self):
+        self.assert_allowed(REST_OF_GH_ALLOWED)
+
+    def test_rest_of_gh_known_false_denies_stay_denied(self):
+        self.assert_denied(REST_OF_GH_FALSE_DENIES)
+
+    def assert_each_entry_is_needed(self, entries, probes):
+        """Drop any one of `entries` from any role's list and a must-deny command in `probes` gets through."""
         for role in ROLES:
-            for entry in ISSUE_GIST_ALIAS_ENTRIES:
+            for entry in entries:
                 with self.subTest(role=role, entry=entry):
                     self.assertIn(entry, self.deny[role], "the role's list lacks the entry")
                     # Drop every spelling of the entry that is equal once lowercased (the matcher lowercases both sides).
                     kept = [e for e in self.deny[role] if e.strip().lower() != entry.lower()]
                     self.assertTrue(any(self.matched(role, c, kept) is None for c in probes),
                                     "no must-deny command depends on this entry")
+
+    def test_each_new_entry_is_needed(self):
+        self.assert_each_entry_is_needed(ISSUE_GIST_ALIAS_ENTRIES, ISSUE_GIST_ALIAS_DENIED + ISSUE_GIST_ALIAS_CHAINED_DENIED)
+
+    def test_each_rest_of_gh_entry_is_needed(self):
+        self.assert_each_entry_is_needed(
+            REST_OF_GH_ENTRIES, WHOLE_GROUP_DENIED + REST_OF_GH_WRITES_DENIED + REST_OF_GH_CHAINED_DENIED)
 
 
 if __name__ == "__main__":
