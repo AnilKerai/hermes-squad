@@ -14,3 +14,6 @@ state.db*
 
 # Private name patterns for the snapshot scan (never commit)
 .leakcheck.local
+
+# Patterns marking a skill as private-project work; the snapshot leaves such skills out (never commit)
+.snapshot-exclude.local
