@@ -36,9 +36,33 @@ hermes kanban --board research create "<title>" --body-file card.md --assignee p
 
 The card body is the only brief a worker gets: state the goal, constraints, and how to verify the result. When a feature is done, `lead` pushes its final branch and opens one PR through `~/.hermes/scripts/squad_publish.py`, which refuses the default branch and force-pushes. No other role can push, and no role merges: humans merge the PR.
 
+## What is enforced, and what is only instructed
+
+These are guards against slips, not a security boundary. Every role runs as your own `gh` login (repo and workflow scopes) and `git` credentials, and an agent can reach that token: `gh auth token`, a script it writes, a Python `subprocess`. Nothing below stops an agent that sets out to get around it.
+
+**Enforced** by each role's `approvals.deny` (Hermes refuses the command even with `approvals.mode: off`), for all seven roles unless noted:
+- `git push`, also with options before it (`git -C <path> push`, `git -c … push`, `git --no-pager push`).
+- `gh repo create`, `fork`, `edit`, `delete`, `rename`, `archive`, `unarchive`, `deploy-key`, `sync`.
+- Every `gh api` write: `-X`/`--method` in any position, `-f`/`-F`/`--field`/`--raw-field`/`--input` (gh sends a POST when it has fields), and any `gh api` command naming `graphql`.
+- `gh pr *` for every role except `lead`. `lead` keeps `gh pr view`, `list`, `diff`, `checks`, `status`, `checkout`, and is denied `create`, `merge`, `edit`, `close`, `reopen`, `review`, `ready`, `comment`, `update-branch`, `revert`, `lock`, `unlock` and any `gh pr` with a flag before the subcommand.
+
+`lead` publishes through `squad_publish.py`, which runs `git push` and `gh pr create` as subprocesses the globs never see. The script itself refuses the default branch, refspec-like names, dirty worktrees and non-fast-forward pushes, and never merges (`scripts/hermes/tests/test_squad_publish.py`).
+
+**How the matcher reads a command** (Hermes v1.1.2, from the source): each entry is a case-insensitive `fnmatch` glob (`approval/floors.py:61`; `*` also matches spaces and `/`), tried against the whole command and against the rest of the command from each command word the shell would run (`approval/detection/deny_projection.py:55-80`; the approval gate calls it before the yolo/`off` bypass, `approval/gate.py:1705`). So `cd /tmp/r && git push`, `bash -c 'git push'`, `FOO=1 git push` and `/usr/bin/git push` are all denied, while `git commit -m 'never push main'` is not.
+
+**What the tests prove.** `scripts/hermes/tests/test_deny_lists.py` runs that matcher, imported from the installed Hermes, over every role's list: the writes that must be denied (plain, chained and wrapped), the reads that must stay allowed, and the costs below. `scripts/check_squad.sh` fails when a repo copy lacks a required entry and warns when a live profile does.
+
+**Costs.** A glob can't tell an argument from a flag, so these reads are denied too (the tests pin them): `gh api -X GET …`, any `gh api` command with `graphql` in it (queries and repo names included), `gh pr -R <repo> view` for `lead`, and `git -C <path>`, `git -c …` or `git --…` commands with ` push` anywhere after the option (`git -C /tmp/r commit -m "never push main"`, `git --no-pager log --grep push`).
+
+**Not covered** (probed by hand against v1.1.2, not tested): the matcher reads command words, not what they run. `xargs git push`, `find -exec git push`, `git submodule foreach git push`, `git subtree push`, `git send-pack`, a git alias (`git -c alias.p=push p`), a script or `python -c` that pushes, `curl` with the token, and other `gh` writes (`gh issue`, `gh release`, `gh gist`, `gh alias`) all get through.
+
+**Only instructed** (SOULs and cards, nothing checks it): everything outside the lists above, such as `lead` not building or testing and the reviewer not editing code.
+
+To change a deny list, edit `team/profiles/<role>/config.yaml` here, then push it to the live profiles with `scripts/apply_deny.py` (the runbook has the commands). It replaces only `approvals.deny`. Run it before `snapshot_team.py`, which regenerates `team/` from the live profiles and would put the old lists back.
+
 ## Changing a role
 
-`team/` is generated from the live profiles in `~/.hermes/profiles/`. Don't edit it by hand:
+`team/` is generated from the live profiles in `~/.hermes/profiles/`. Don't edit it by hand (the one exception is `approvals.deny`; see above):
 
 1. Edit the live profile (`~/.hermes/profiles/<role>/SOUL.md`, `hermes -p <role> config set …`, its skills). Back up a SOUL before patching it (see the runbook).
 2. `python3 scripts/snapshot_team.py`. It must end `scan: clean`.
@@ -48,4 +72,5 @@ The card body is the only brief a worker gets: state the goal, constraints, and 
 
 - **This repo is public.** Never commit keys, tokens, `.env`, `auth.json`, memories, sessions, emails, phone numbers or absolute home paths. The snapshot script refuses on these. Write paths as `~/…`. Private repo and employer names go only in the git-ignored `.leakcheck.local` (one case-insensitive regex per line, no blank lines, kept in the main checkout root, where worktrees find it). The snapshot redacts them in skills, and the scan refuses them anywhere else. Without the file the scan prints a warning and skips this check.
 - Keep `README.md`, this file and `docs/runbook.md` accurate when you change how the squad is installed or routed. Add dated lessons to `docs/04-learnings.md` and gaps to `docs/06-roadmap.md`.
+- Tests: `python3 -m unittest discover -s scripts/hermes/tests -v` from the repo root. `test_deny_lists.py` needs the installed Hermes and skips without it (`HERMES_AGENT_DIR` points at another install); `SQUAD_PROFILES_DIR=~/.hermes/profiles` runs it against the live profiles instead of `team/profiles`. Never set `HERMES_HOME` to a path under `~/.hermes` in a test: Hermes treats it as the live home, and a worker's `$TMPDIR` is under `~/.hermes`, so `tempfile` paths count.
 - Test installer changes against a throwaway Hermes home, never the live one: `HERMES_HOME=$(mktemp -d /tmp/hsq-test.XXXXXX) SQUAD_GIT_ROOT=<scratch dir with a test repo> ./install.sh --kanban --no-alias`. Keep the home outside `~/.hermes`: Hermes treats any `HERMES_HOME` inside `~/.hermes` as the live home, so `install.sh` refuses one. `hermes kanban --board <b> dispatch --dry-run` then shows which role each probe card would go to, without spending tokens. Don't start a gateway in that home.
