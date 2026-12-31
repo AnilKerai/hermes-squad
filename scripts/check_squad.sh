@@ -51,8 +51,8 @@ deny_all=("git push*" "git -C * push*" "git -c * push*" "git --* push*" "git -? 
   "gh api --input*" "gh api * --input*" "gh api *graphql*"
   "gh issue create*" "gh issue new*" "gh issue comment*" "gh issue edit*" "gh issue close*" "gh issue reopen*"
   "gh issue delete*" "gh issue transfer*" "gh issue lock*" "gh issue unlock*" "gh issue pin*" "gh issue unpin*"
-  "gh issue develop*" "gh issue -*" "gh issue artifact create*" "gh issue artifact edit*" "gh issue artifact delete*"
-  "gh issue artifact -*"
+  "gh issue develop*" "gh issue -*" "gh issue artifact create*" "gh issue artifact new*" "gh issue artifact edit*"
+  "gh issue artifact delete*" "gh issue artifact -*"
   "gh gist create*" "gh gist new*" "gh gist edit*" "gh gist delete*" "gh gist rename*" "gh gist clone*" "gh gist -*"
   "gh alias set*" "gh alias import*" "gh alias delete*" "gh alias -*")
 # Everyone but lead loses `gh pr` altogether; lead keeps view/list/diff/checks/status/checkout and loses the writes.

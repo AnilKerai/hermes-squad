@@ -162,7 +162,7 @@ ISSUE_WRITE_SUBCOMMANDS = (
     "create", "new", "comment", "edit", "close", "reopen", "delete", "transfer", "lock", "unlock", "pin", "unpin",
     "develop")                                   # `new` is gh's alias for `create`
 ISSUE_ARTIFACT_WRITE_SUBCOMMANDS = (             # `gh issue artifact` (preview): attach files and links to an issue
-    "create", "edit", "delete")
+    "create", "new", "edit", "delete")           # `new` is gh's alias for `create`
 GIST_WRITE_SUBCOMMANDS = ("create", "new", "edit", "delete", "rename", "clone")   # `new` is gh's alias for `create`
 ALIAS_WRITE_SUBCOMMANDS = ("set", "import", "delete")
 ISSUE_GIST_ALIAS_DENIED = [
@@ -199,7 +199,9 @@ ISSUE_GIST_ALIAS_ALLOWED = [
     "gh issue status --repo example-owner/x",
     "gh issue view 5 --repo example-owner/x --comments",
     "gh issue list --repo example-owner/x --search 'edit in:title' --label pin",
+    "gh issue ls --repo example-owner/x",         # gh's alias for `list`
     "gh issue artifact list 5 --repo example-owner/x",
+    "gh issue artifact ls 5 --repo example-owner/x",
     "gh issue artifact view 5 1 --repo example-owner/x",
     "gh issue artifact download 5 --repo example-owner/x",
     "gh gist list",

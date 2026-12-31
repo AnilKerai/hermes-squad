@@ -318,6 +318,7 @@ approvals:
     - gh alias import*
     - gh alias delete*
     - gh alias -*
+    - gh issue artifact new*
 known_builtin_toolsets:
   cli:
     - browser
