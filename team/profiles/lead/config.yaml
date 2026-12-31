@@ -220,6 +220,7 @@ approvals:
     - git --* push*
     - git -? push*
     - gh repo create*
+    - gh repo new*
     - gh repo fork*
     - gh repo edit*
     - gh repo delete*
@@ -228,6 +229,8 @@ approvals:
     - gh repo unarchive*
     - gh repo deploy-key*
     - gh repo sync*
+    - gh repo -*
+    - gh -*
     - gh api -X*
     - gh api * -X*
     - gh api --method*
@@ -244,6 +247,7 @@ approvals:
     - gh api * --input*
     - gh api *graphql*
     - gh pr create*
+    - gh pr new*
     - gh pr edit*
     - gh pr close*
     - gh pr reopen*

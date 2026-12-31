@@ -44,13 +44,13 @@ hasf() { [ "$(grep -cF -- "$2" <<<"$1")" -gt 0 ]; } # like has, but <pattern> is
 # not against an agent set on it: the GitHub token stays reachable. What they block and allow is proven by
 # scripts/hermes/tests/test_deny_lists.py, which runs Hermes's own matcher; keep the two in step.
 deny_all=("git push*" "git -C * push*" "git -c * push*" "git --* push*" "git -? push*"
-  "gh repo create*" "gh repo fork*" "gh repo edit*" "gh repo delete*" "gh repo rename*" "gh repo archive*"
-  "gh repo unarchive*" "gh repo deploy-key*" "gh repo sync*"
+  "gh repo create*" "gh repo new*" "gh repo fork*" "gh repo edit*" "gh repo delete*" "gh repo rename*" "gh repo archive*"
+  "gh repo unarchive*" "gh repo deploy-key*" "gh repo sync*" "gh repo -*" "gh -*"
   "gh api -X*" "gh api * -X*" "gh api --method*" "gh api * --method*" "gh api -i[xf]*" "gh api * -i[xf]*"
   "gh api -f*" "gh api * -f*" "gh api --field*" "gh api * --field*" "gh api --raw-field*" "gh api * --raw-field*"
   "gh api --input*" "gh api * --input*" "gh api *graphql*")
 # Everyone but lead loses `gh pr` altogether; lead keeps view/list/diff/checks/status/checkout and loses the writes.
-deny_lead=("gh pr create*" "gh pr merge*" "gh pr edit*" "gh pr close*" "gh pr reopen*" "gh pr review*" "gh pr ready*"
+deny_lead=("gh pr create*" "gh pr new*" "gh pr merge*" "gh pr edit*" "gh pr close*" "gh pr reopen*" "gh pr review*" "gh pr ready*"
   "gh pr comment*" "gh pr update-branch*" "gh pr revert*" "gh pr lock*" "gh pr unlock*" "gh pr -*")
 deny_others=("gh pr *")
 # deny_entries <config.yaml>: the approvals.deny entries of a config file, one per line, quotes removed.
