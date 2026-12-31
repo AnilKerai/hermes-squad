@@ -431,6 +431,12 @@ REST_OF_GH_ALLOWED = [
     "gh repo gitignore list",
     "gh repo license list",
     "gh repo read-file README.md --repo example-owner/x",
+    # Hidden commands `gh help reference` leaves out (audit_gh_tree.py checks the same five):
+    "gh credits",
+    "gh repo credits example-owner/x",
+    "gh version",
+    "gh attestation inspect bundle.json",
+    "gh auth git-credential get",                                    # git's credential helper: it hands git the token, as `gh auth token` does
     "cd /tmp/r && gh run view 123 --log-failed --repo example-owner/x",
     "gh run list --repo example-owner/x && gh release list --repo example-owner/x",
 ]

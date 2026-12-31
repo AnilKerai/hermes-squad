@@ -276,6 +276,48 @@ approvals:
     - gh alias delete*
     - gh alias -*
     - gh issue artifact new*
+    - gh agent*
+    - gh copilot*
+    - gh ext*
+    - gh skill*
+    - gh codespace*
+    - gh cs*
+    - gh project*
+    - gh label*
+    - gh cache*
+    - gh ssh-key*
+    - gh gpg-key*
+    - gh config*
+    - gh discussion create*
+    - gh discussion comment*
+    - gh discussion edit*
+    - gh discussion -*
+    - gh release create*
+    - gh release new*
+    - gh release edit*
+    - gh release delete*
+    - gh release upload*
+    - gh release -*
+    - gh run rerun*
+    - gh run cancel*
+    - gh run delete*
+    - gh run -*
+    - gh workflow enable*
+    - gh workflow disable*
+    - gh workflow -*
+    - gh variable delete*
+    - gh variable remove*
+    - gh variable -*
+    - gh repo autolink create*
+    - gh repo autolink new*
+    - gh repo autolink delete*
+    - gh repo autolink -*
+    - gh auth login*
+    - gh auth logout*
+    - gh auth refresh*
+    - gh auth switch*
+    - gh auth setup-git*
+    - gh auth -*
 known_builtin_toolsets:
   cli:
     - browser

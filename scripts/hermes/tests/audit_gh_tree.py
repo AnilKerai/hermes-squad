@@ -12,6 +12,8 @@ the classification below, which applies the rule in AGENTS.md "What is enforced"
 posts or publishes, changes a repo, its refs, settings or CI, changes the account's keys or the shared login,
 fetches and runs outside code, or reaches billed or scoped resources. Everything else stays allowed.
 
+Hidden commands the reference omits are listed in HIDDEN_ALLOWED and checked as allowed.
+
 It exits 1 when a command is denied that should be allowed or the other way round, when the reference has a
 command the classification doesn't name (decide it by the rule, add it here and to test_deny_lists.py), or when
 the classification names a command gh no longer has.
@@ -64,6 +66,10 @@ PR_ALLOWED_FOR_LEAD = {"checkout", "checks", "diff", "list", "status", "view"}  
 # Top-level commands that aren't groups. `gh api` writes are tested in test_deny_lists.py; `co` is gh's alias for
 # `pr checkout`, allowed by choice.
 ALLOWED_TOP_LEVEL = {"api", "browse", "co", "completion", "licenses", "status"}
+# Hidden commands `gh help reference` leaves out, found by probing names (`gh <name> --help`), so the list may be
+# incomplete. All run locally or read: `auth git-credential` is git's credential helper, which hands git the token
+# as `gh auth token` does.
+HIDDEN_ALLOWED = ("credits", "repo credits", "version", "auth git-credential", "attestation inspect")
 
 
 def parse_reference(text):
@@ -93,9 +99,13 @@ def spellings(path, nodes):
     return [" ".join(p) for p in itertools.product(*names)]
 
 
+def denied_whole(path):
+    return any(path[:k] in DENIED_WHOLE for k in range(1, len(path) + 1))
+
+
 def classify(path, role):
     """True if `gh <path>` (a command with no subcommands) must be denied for `role`, False if allowed, None if unnamed."""
-    if any(path[:k] in DENIED_WHOLE for k in range(1, len(path) + 1)):
+    if denied_whole(path):
         return True
     if len(path) == 1:
         return False if path[0] in ALLOWED_TOP_LEVEL else None
@@ -128,7 +138,7 @@ def main(argv=None):
     problems = []
     # The classification must name exactly the reference's commands.
     for path in sorted(groups):
-        if not any(path[:k] in DENIED_WHOLE for k in range(1, len(path) + 1)) and path != ("pr",) and " ".join(path) not in SPLIT:
+        if not denied_whole(path) and path != ("pr",) and " ".join(path) not in SPLIT:
             problems.append(f"UNCLASSIFIED group: gh {' '.join(path)} ({nodes[path]['summary']})")
     for path in leaves:
         if classify(path, "lead") is None:
@@ -144,20 +154,18 @@ def main(argv=None):
     for role in ROLES:
         path = PROFILES / role / "config.yaml"
         deny[role] = (yaml.safe_load(path.read_text()).get("approvals") or {}).get("deny") or []
+    cases = [(role, f"gh {spelling} example-arg", want)
+             for path in leaves for role in ROLES if (want := classify(path, role)) is not None
+             for spelling in spellings(path, nodes)]
+    cases += [(role, f"gh {spelling} example-arg", False) for role in ROLES for spelling in HIDDEN_ALLOWED]
     checked = {role: [0, 0] for role in ROLES}      # [commands that must be denied, commands that must be allowed]
-    for path in leaves:
-        for role in ROLES:
-            want = classify(path, role)
-            if want is None:
-                continue
-            for spelling in spellings(path, nodes):
-                command = f"gh {spelling} example-arg"
-                with mock.patch.object(context, "_get_approval_config", return_value={"mode": "off", "deny": deny[role]}):
-                    got = floors._match_user_deny_rule(command) is not None
-                checked[role][0 if want else 1] += 1
-                if got != want:
-                    problems.append(f"{role}: `{command}` is {'denied' if got else 'allowed'}, "
-                                    f"the classification says {'deny' if want else 'allow'}")
+    for role, command, want in cases:
+        with mock.patch.object(context, "_get_approval_config", return_value={"mode": "off", "deny": deny[role]}):
+            got = floors._match_user_deny_rule(command) is not None
+        checked[role][0 if want else 1] += 1
+        if got != want:
+            problems.append(f"{role}: `{command}` is {'denied' if got else 'allowed'}, "
+                            f"the classification says {'deny' if want else 'allow'}")
     for role in ROLES:
         print(f"  {role:10} {sum(checked[role])} commands: {checked[role][0]} must be denied, {checked[role][1]} must be allowed")
     for line in problems:
