@@ -58,7 +58,7 @@ For a capability block (missing access, protected file), fix the capability or d
 3. Build and test on `main` (`git clean -fdX` first if the layout changed).
 4. `git branch -d <branch>`, `git worktree prune`.
 
-If the lead blocked with `refused:` from `squad_publish.py`, read the reason: it never publishes to the default branch, over a moved remote branch, or from a dirty worktree. Fix the cause; don't loosen the script.
+If the lead blocked with `refused:` from `squad_publish.py`, read the reason: it never publishes to the default branch, over a moved remote branch, from a dirty worktree, or when `origin` isn't a github.com URL (`refused: origin is not a GitHub repo: <url>`: point `origin` at the repo's GitHub URL). Fix the cause; don't loosen the script.
 
 ## Change the team
 | Change | Steps |
