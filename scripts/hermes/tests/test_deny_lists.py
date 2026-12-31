@@ -73,6 +73,8 @@ DENIED_FOR_EVERY_ROLE = [
     "gh repo unarchive example-owner/x --yes",
     "gh repo deploy-key add key.pub -R example-owner/x",
     "gh repo sync example-owner/x",
+    "gh repo new example-owner/x --public",      # gh's alias for `gh repo create`
+    "gh repo new example-owner/x",
     # merges
     "gh pr merge 1",
     "gh pr merge 1 --squash --repo example-owner/x",
@@ -96,6 +98,28 @@ DENIED_FOR_EVERY_ROLE = [
     "gh api repos/example-owner/x/git/refs --input body.json",
     "gh api --input body.json repos/example-owner/x/git/refs",
     "gh api -if state=success repos/example-owner/x/statuses/abc",
+    "gh api repos/example-owner/x/pulls/1/merge -iX PUT",       # combined short flags after the path
+    "gh api repos/example-owner/x/statuses/abc -if state=success",
+    "gh api --field title=t repos/example-owner/x/issues",      # long flags straight after `api`
+    "gh api --raw-field title=t repos/example-owner/x/issues",
+    # gh (cobra) reads a subcommand's flags even when they come before it: `gh -R x pr merge 1` is `gh pr merge 1 -R x`
+    "gh -R example-owner/x pr merge 1",
+    "gh --repo=example-owner/x pr merge 1",
+    "gh --repo example-owner/x pr merge 1",
+    "gh -R example-owner/x pr create --title t --body b",
+    "gh -X PUT api repos/example-owner/x/pulls/1/merge",
+    "gh --method=PUT api repos/example-owner/x/pulls/1/merge",
+    "gh -f state=success api repos/example-owner/x/statuses/abc",
+    "gh -f query=mutation{x} api graphql",
+    "gh --input body.json api repos/example-owner/x/git/refs",
+    "gh --visibility public repo edit example-owner/x",
+    "gh --public=true repo create example-owner/x",
+    "gh repo --visibility public edit example-owner/x",         # ... or between the group and its subcommand
+    "gh repo --public create example-owner/x",
+    "gh repo -R example-owner/x delete --yes",
+    # the same flag-first trick must not get round the older rules either
+    "gh -R example-owner/x workflow run ci.yml",
+    "gh --repo example-owner/x secret set TOKEN",
     # gh api graphql, in any form
     "gh api graphql -f query=mutation{x}",
     "gh api graphql",
@@ -112,6 +136,10 @@ ALLOWED_FOR_EVERY_ROLE = [
     "gh repo view example-owner/x",
     "gh repo list example-owner",
     "gh repo clone example-owner/x /tmp/x",
+    "gh run list --repo example-owner/x",         # flags after the subcommand are fine; only a flag right after `gh` is denied
+    "gh issue list --repo example-owner/x",
+    "gh auth status",
+    "gh help pr",
     "gh api repos/example-owner/x/branches/main/protection",
     "gh api repos/example-owner/x/pulls/1 --jq .title",
     "gh api repos/example-owner/x/pulls --paginate -q '.[].number'",
@@ -137,6 +165,11 @@ KNOWN_FALSE_DENIES_FOR_EVERY_ROLE = [
     "gh api -X GET repos/example-owner/x/issues",              # any -X
     "gh api graphql -f query='query { viewer { login } }'",   # graphql in any form
     "gh api repos/example-owner/graphql-demo/branches",       # graphql anywhere in a gh api command
+    "gh --version",                                            # gh -*
+    "gh --help",
+    "gh -R example-owner/x issue list",
+    "gh repo --help",                                          # gh repo -*
+    "gh repo --json name view example-owner/x",
 ]
 
 # `cd x && git push`, `bash -c '...'` and friends: the matcher reads each command word.
@@ -192,7 +225,9 @@ LEAD_DENIED = [f"gh pr {sub} 3 --repo example-owner/x" for sub in (
     "gh pr --repo example-owner/x merge 3",
     "gh pr -R example-owner/x merge 3",
     "gh pr create --title t --body b",
+    "gh pr new --title t --body b",              # gh's alias for `gh pr create`
     "cd /tmp/r && gh pr create --title t --body b",
+    "cd /tmp/r && gh pr new --title t --body b",
     "gh pr merge --auto 3",
     "gh pr Merge 3",
     "gh pr \"merge\" 3",
@@ -201,7 +236,8 @@ LEAD_DENIED = [f"gh pr {sub} 3 --repo example-owner/x" for sub in (
 LEAD_KNOWN_FALSE_DENIES = ["gh pr -R example-owner/x view 3", "gh pr --help"]
 # Everyone else: all of `gh pr`.
 NOT_LEAD_DENIED = ["gh pr view 3 --repo example-owner/x", "gh pr list", "gh pr diff 3", "gh pr checks 3",
-                   "gh pr create --title t --body b", "gh pr --repo example-owner/x view 3"]
+                   "gh pr create --title t --body b", "gh pr new --title t --body b",
+                   "gh pr --repo example-owner/x view 3"]
 
 
 @unittest.skipIf(MATCHER is None, WHY_NOT)
