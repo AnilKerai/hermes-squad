@@ -216,6 +216,33 @@ approvals:
     - git push*
     - git -C * push*
     - gh pr *
+    - git -c * push*
+    - git --* push*
+    - git -? push*
+    - gh repo create*
+    - gh repo fork*
+    - gh repo edit*
+    - gh repo delete*
+    - gh repo rename*
+    - gh repo archive*
+    - gh repo unarchive*
+    - gh repo deploy-key*
+    - gh repo sync*
+    - gh api -X*
+    - gh api * -X*
+    - gh api --method*
+    - gh api * --method*
+    - gh api -i[xf]*
+    - gh api * -i[xf]*
+    - gh api -f*
+    - gh api * -f*
+    - gh api --field*
+    - gh api * --field*
+    - gh api --raw-field*
+    - gh api * --raw-field*
+    - gh api --input*
+    - gh api * --input*
+    - gh api *graphql*
 known_builtin_toolsets:
   cli:
     - browser
