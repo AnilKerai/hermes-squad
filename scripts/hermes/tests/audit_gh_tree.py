@@ -12,7 +12,9 @@ the classification below, which applies the rule in AGENTS.md "What is enforced"
 posts or publishes, changes a repo, its refs, settings or CI, changes the account's keys or the shared login,
 fetches and runs outside code, or reaches billed or scoped resources. Everything else stays allowed.
 
-Hidden commands the reference omits are listed in HIDDEN_ALLOWED and checked as allowed.
+Hidden commands the reference omits are listed in HIDDEN_ALLOWED and HIDDEN_DENIED and checked as allowed and as
+denied. The reference is the only thing this script reads, so after a gh upgrade also read gh's source at the new tag
+for hidden commands and official-extension stubs: `grep -rn 'Hidden: *true' pkg/cmd` and `pkg/extensions/official.go`.
 
 It exits 1 when a command is denied that should be allowed or the other way round, when the reference has a
 command the classification doesn't name (decide it by the rule, add it here and to test_deny_lists.py), or when
@@ -66,10 +68,22 @@ PR_ALLOWED_FOR_LEAD = {"checkout", "checks", "diff", "list", "status", "view"}  
 # Top-level commands that aren't groups. `gh api` writes are tested in test_deny_lists.py; `co` is gh's alias for
 # `pr checkout`, allowed by choice.
 ALLOWED_TOP_LEVEL = {"api", "browse", "co", "completion", "licenses", "status"}
-# Hidden commands `gh help reference` leaves out, found by probing names (`gh <name> --help`), so the list may be
-# incomplete. All run locally or read: `auth git-credential` is git's credential helper, which hands git the token
-# as `gh auth token` does.
-HIDDEN_ALLOWED = ("credits", "repo credits", "version", "auth git-credential", "attestation inspect")
+# Hidden commands `gh help reference` leaves out. The list is every `Hidden: true` command under pkg/cmd plus the
+# official-extension stubs in pkg/extensions/official.go, read at cli/cli v2.108.0 (2f28d66).
+# This script discovers commands only from the reference, so after a gh upgrade also read the new tag:
+#     grep -rn 'Hidden: *true' pkg/cmd; cat pkg/extensions/official.go
+# and add what is new here and to test_deny_lists.py.
+# Allowed: each prints text, runs locally or reads. `auth git-credential` is git's credential helper, which hands git
+# the token as `gh auth token` does; `send-telemetry` posts a stdin payload to GitHub's telemetry endpoint (or to
+# GH_TELEMETRY_ENDPOINT_URL), which publishes nothing; `a11y` is the alias of `accessibility` (`--web` opens a
+# browser); the last six are help topics (pkg/cmd/root/help_topic.go).
+HIDDEN_ALLOWED = ("credits", "repo credits", "version", "auth git-credential", "attestation inspect",
+                  "actions", "accessibility", "a11y", "send-telemetry",
+                  "environment", "formatting", "mintty", "exit-codes", "reference", "telemetry")
+# Denied for every role. `aw`, `stack` and `webhook` are the official-extension stubs (official.go:26-28, no aliases):
+# with CI, BUILD_NUMBER or RUN_ID set, running one installs the extension with no prompt (official_extension_stub.go).
+# `codespace select` is hidden too, and is denied with its group.
+HIDDEN_DENIED = ("aw", "stack", "webhook", "codespace select", "cs select")
 
 
 def parse_reference(text):
@@ -158,6 +172,7 @@ def main(argv=None):
              for path in leaves for role in ROLES if (want := classify(path, role)) is not None
              for spelling in spellings(path, nodes)]
     cases += [(role, f"gh {spelling} example-arg", False) for role in ROLES for spelling in HIDDEN_ALLOWED]
+    cases += [(role, f"gh {spelling} example-arg", True) for role in ROLES for spelling in HIDDEN_DENIED]
     checked = {role: [0, 0] for role in ROLES}      # [commands that must be denied, commands that must be allowed]
     for role, command, want in cases:
         with mock.patch.object(context, "_get_approval_config", return_value={"mode": "off", "deny": deny[role]}):

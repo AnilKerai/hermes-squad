@@ -41,9 +41,9 @@ hasf() { [ "$(grep -cF -- "$2" <<<"$1")" -gt 0 ]; } # like has, but <pattern> is
 
 # approvals.deny entries every role must carry. Hermes matches each as a lowercase fnmatch glob against every command
 # word of a command (`cd x && git push` too). They guard against slips (pushes, repo changes, merges, `gh api` writes,
-# issue/gist/alias writes, the rest of gh's writes and whole groups), not against an agent set on it: the GitHub token
-# stays reachable. What they block and allow is proven by scripts/hermes/tests/test_deny_lists.py, which runs Hermes's
-# own matcher; keep the two in step.
+# issue/gist/alias writes, the rest of gh's writes and whole groups, gh's hidden official-extension stubs), not against
+# an agent set on it: the GitHub token stays reachable. What they block and allow is proven by
+# scripts/hermes/tests/test_deny_lists.py, which runs Hermes's own matcher; keep the two in step.
 deny_all=("git push*" "git -C * push*" "git -c * push*" "git --* push*" "git -? push*"
   "gh repo create*" "gh repo new*" "gh repo fork*" "gh repo edit*" "gh repo delete*" "gh repo rename*" "gh repo archive*"
   "gh repo unarchive*" "gh repo deploy-key*" "gh repo sync*" "gh repo -*" "gh -*"
@@ -64,7 +64,8 @@ deny_all=("git push*" "git -C * push*" "git -c * push*" "git --* push*" "git -? 
   "gh workflow enable*" "gh workflow disable*" "gh workflow -*"
   "gh variable delete*" "gh variable remove*" "gh variable -*"
   "gh repo autolink create*" "gh repo autolink new*" "gh repo autolink delete*" "gh repo autolink -*"
-  "gh auth login*" "gh auth logout*" "gh auth refresh*" "gh auth switch*" "gh auth setup-git*" "gh auth -*")
+  "gh auth login*" "gh auth logout*" "gh auth refresh*" "gh auth switch*" "gh auth setup-git*" "gh auth -*"
+  "gh aw*" "gh stack*" "gh webhook*")
 # Everyone but lead loses `gh pr` altogether; lead keeps view/list/diff/checks/status/checkout and loses the writes.
 deny_lead=("gh pr create*" "gh pr new*" "gh pr merge*" "gh pr edit*" "gh pr close*" "gh pr reopen*" "gh pr review*" "gh pr ready*"
   "gh pr comment*" "gh pr update-branch*" "gh pr revert*" "gh pr lock*" "gh pr unlock*" "gh pr -*")

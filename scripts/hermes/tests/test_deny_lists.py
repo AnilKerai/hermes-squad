@@ -266,11 +266,40 @@ REST_OF_GH_WRITE_SUBCOMMANDS = {   # the group's write subcommands, aliases incl
     "repo autolink": ("create", "new", "delete"),
     "auth": ("login", "logout", "refresh", "switch", "setup-git"),
 }
-# Every `approvals.deny` entry this card added, for every role, in the order they are appended after
-# `gh issue artifact new*`. test_each_rest_of_gh_entry_is_needed drops them one by one.
+# The gh-tree card's `approvals.deny` entries for every role, appended in this order after `gh issue artifact new*`:
+# 42 of its 45 (the three stubs below are the rest). test_each_rest_of_gh_entry_is_needed drops them one by one.
 REST_OF_GH_ENTRIES = list(WHOLE_GROUP_GLOBS) + [
     entry for group, subs in REST_OF_GH_WRITE_SUBCOMMANDS.items()
     for entry in [f"gh {group} {sub}*" for sub in subs] + [f"gh {group} -*"]]
+
+# gh's hidden official-extension stubs (cli/cli v2.108.0: pkg/extensions/official.go:26-28 registers `aw`, `stack` and
+# `webhook`, pkg/cmd/root/root.go:246-251 adds them as hidden root commands, and they have no aliases). With CI,
+# BUILD_NUMBER or RUN_ID set, pkg/cmd/root/official_extension_stub.go:43-68 installs the extension with no prompt, and
+# the next `gh <name>` runs the extension's own code: rule (4) of AGENTS.md "What is enforced". `gh help reference`
+# omits them. These tests only run the matcher; they never run gh.
+OFFICIAL_STUB_ENTRIES = ["gh aw*", "gh stack*", "gh webhook*"]
+OFFICIAL_STUB_DENIED = [
+    "gh aw add x",
+    "gh aw",
+    "gh stack push",
+    "gh stack",
+    "CI=1 gh stack push",
+    "gh webhook forward --repo example-owner/x --events push",
+    "gh webhook",
+    "BUILD_NUMBER=7 gh aw add x",                                    # the other two variables gh reads as CI
+    "RUN_ID=1 gh webhook forward --repo example-owner/x --events push",
+    "gh AW add x",                                                   # the matcher lowercases
+]
+OFFICIAL_STUB_CHAINED_DENIED = [
+    "cd /tmp/r && gh stack push",
+    "bash -c 'gh aw add x'",
+    "/opt/homebrew/bin/gh webhook forward --repo example-owner/x --events push",
+    "env CI=1 gh aw add x",
+    "CI=true gh stack push && gh stack view",
+    "gh auth status && gh stack push",
+    "(cd /tmp/r && CI=1 gh webhook forward --repo example-owner/x --events push)",
+    "echo $(gh aw add x)",
+]
 
 WHOLE_GROUP_DENIED = [
     "gh agent-task create 'fix the bug'",              # hands a task to the Copilot coding agent: it pushes a branch and opens a PR
@@ -431,12 +460,26 @@ REST_OF_GH_ALLOWED = [
     "gh repo gitignore list",
     "gh repo license list",
     "gh repo read-file README.md --repo example-owner/x",
-    # Hidden commands `gh help reference` leaves out (audit_gh_tree.py checks the same five):
+    # Hidden commands `gh help reference` leaves out, left allowed (AGENTS.md "Not covered" lists each with the
+    # source line; audit_gh_tree.py checks the same list). Each only prints text, runs locally or reads:
     "gh credits",
     "gh repo credits example-owner/x",
     "gh version",
     "gh attestation inspect bundle.json",
     "gh auth git-credential get",                                    # git's credential helper: it hands git the token, as `gh auth token` does
+    "gh actions",                                                    # help text only
+    "gh accessibility",                                              # help text; `--web` opens a browser
+    "gh a11y",                                                       # its alias
+    "gh accessibility --web",
+    "echo '{}' | gh send-telemetry",                                 # posts stdin to GitHub's telemetry endpoint: nothing is published
+    "GH_TELEMETRY_ENDPOINT_URL=https://example.invalid/t gh send-telemetry < payload.json",
+    "gh environment",                                                # the help topics: text only
+    "gh formatting",
+    "gh mintty",
+    "gh exit-codes",
+    "gh reference",
+    "gh telemetry",
+    "gh help environment",
     "cd /tmp/r && gh run view 123 --log-failed --repo example-owner/x",
     "gh run list --repo example-owner/x && gh release list --repo example-owner/x",
 ]
@@ -509,6 +552,14 @@ KNOWN_FALSE_DENIES_FOR_EVERY_ROLE = [
     "gh repo --help",                                          # gh repo -*
     "gh repo --json name view example-owner/x",
 ]
+
+# A gap, not a cost: gh reads these variables for the editor, pager and browser (pkg/cmd/root/help_topic.go:61-72,
+# cli/cli v2.108.0) and runs their value as a command, but a deny glob on `PAGER=*` would also deny `PAGER=cat gh
+# issue list`, so no entry covers them. AGENTS.md "Not covered" says so; this pins that it is still true, so closing
+# the gap (or a Hermes matcher that starts reading variable values) makes the docs stale on purpose.
+ENV_CARRIER_VARS = ("GH_EDITOR", "GIT_EDITOR", "VISUAL", "EDITOR", "GH_PAGER", "PAGER", "GH_BROWSER", "BROWSER")
+ENV_CARRIER_GAPS = [f"{var}='git push' gh issue list" for var in ENV_CARRIER_VARS]
+ENV_CARRIER_ORDINARY = [f"{var}=cat gh issue list" for var in ENV_CARRIER_VARS]   # why no glob on `VAR=*` can be added
 
 # `cd x && git push`, `bash -c '...'` and friends: the matcher reads each command word.
 CHAINED_AND_WRAPPED_DENIED = [
@@ -664,6 +715,15 @@ class DenyListCase(unittest.TestCase):
     def test_rest_of_gh_known_false_denies_stay_denied(self):
         self.assert_denied(REST_OF_GH_FALSE_DENIES)
 
+    def test_official_extension_stubs_are_denied_for_every_role(self):
+        self.assert_denied(OFFICIAL_STUB_DENIED)
+
+    def test_official_extension_stubs_are_denied_chained_and_wrapped(self):
+        self.assert_denied(OFFICIAL_STUB_CHAINED_DENIED)
+
+    def test_env_carriers_get_past_the_matcher_as_the_docs_say(self):
+        self.assert_allowed(ENV_CARRIER_GAPS + ENV_CARRIER_ORDINARY)
+
     def assert_each_entry_is_needed(self, entries, probes):
         """Drop any one of `entries` from any role's list and a must-deny command in `probes` gets through."""
         for role in ROLES:
@@ -681,6 +741,9 @@ class DenyListCase(unittest.TestCase):
     def test_each_rest_of_gh_entry_is_needed(self):
         self.assert_each_entry_is_needed(
             REST_OF_GH_ENTRIES, WHOLE_GROUP_DENIED + REST_OF_GH_WRITES_DENIED + REST_OF_GH_CHAINED_DENIED)
+
+    def test_each_official_stub_entry_is_needed(self):
+        self.assert_each_entry_is_needed(OFFICIAL_STUB_ENTRIES, OFFICIAL_STUB_DENIED + OFFICIAL_STUB_CHAINED_DENIED)
 
 
 if __name__ == "__main__":
