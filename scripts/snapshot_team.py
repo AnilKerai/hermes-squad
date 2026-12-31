@@ -58,10 +58,13 @@ AUTHOR = "Anil Kerai"
 LICENSE = "MIT"
 HERMES_REQUIRES = ">=0.22.0"
 # Also skipped: runtime state the helper scripts write (e.g. .briefing_gate_state.json) and
-# one-off local scripts that aren't part of the distribution.
+# one-off local scripts that aren't part of the distribution (the owner's own: handbook scripts,
+# conference watchers, a lead-finding script for the owner's source sweep).
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "*.bak*", ".usage.json*",
                               ".*_state.json", "research_wiki_seed_start.sh", "handbook_layout.py",
                               "handbook_migrate.py", "midwest_summit_watch.py",
+                              "handbook_linkcheck.py", "last30days_leads.sh", "aie_code_watch.py",
+                              "qcon_sf_watch.py",
                               # per-card cron gates (copies of sdlc-review's card_watch_gate.py) and their state
                               "watch_*_t_*.py", ".card_watch_*.json")
 KANBAN_KEYS = [
