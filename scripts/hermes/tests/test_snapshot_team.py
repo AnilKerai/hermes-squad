@@ -168,9 +168,35 @@ class ExcludeTest(SnapshotCase):
 
         self.assert_nowhere(SECRET_NAME)
 
+    def test_every_pattern_in_the_file_counts_not_just_the_first_or_the_last(self):
+        # The real file has several lines; a skill can match on any one of them.
+        self.skill("engineer", SECRET_NAME, {"references/x.md": "learned on secretproj\n"})
+        self.skill("engineer", "general-skill")
+        self.exclude_file("unrelated", "secretproj", "another")
+
+        self.snapshot()
+
+        self.assert_nowhere(SECRET_NAME)
+        self.assertIn("`general-skill`", (self.repo / "team" / "skill-drift.md").read_text())
+
+    def test_a_binary_file_with_a_match_withholds_the_skill(self):
+        # The copy only redacts text suffixes, but it publishes every file, a .png included.
+        skill = self.skill("engineer", SECRET_NAME)
+        (skill / "assets").mkdir()
+        (skill / "assets" / "logo.png").write_bytes(b"\x89PNG\x00\xffsecretproj")
+        self.skill("engineer", "general-skill")
+        self.exclude_file("secretproj")
+
+        self.snapshot()
+
+        # Not assert_nowhere: generated() reads every file as text, so a copied binary would raise there.
+        self.assertFalse((self.repo / "team" / "profiles" / "engineer" / "skills" / "general" / SECRET_NAME).exists())
+        self.assertTrue((self.repo / "team" / "profiles" / "engineer" / "skills" / "general" / "general-skill").is_dir())
+
     def test_comments_and_blank_lines_are_not_patterns(self):
-        self.skill("engineer", "general-skill", {"references/x.md": "# a comment\n"})
-        self.exclude_file("# secretproj", "", "unrelated")
+        # "# general" would match the skill's own text if it were compiled as a pattern.
+        self.skill("engineer", "general-skill")
+        self.exclude_file("# general", "", "unrelated")
 
         self.snapshot()
 
@@ -197,16 +223,42 @@ class ExcludeTest(SnapshotCase):
         self.assertFalse(stale.exists())
         self.assert_nowhere(SECRET_NAME)
 
-    def test_a_withheld_name_found_in_another_generated_file_refuses(self):
+    def refused(self):
+        """Withhold SECRET_NAME, snapshot, and return stdout; the snapshot must have refused (exit 1)."""
         self.skill("engineer", SECRET_NAME, {"references/x.md": "learned on secretproj\n"})
-        (self.hermes / "profiles" / "ops" / "SOUL.md").write_text(f"Load {SECRET_NAME} first.\n")
         self.exclude_file("secretproj")
-
         code, out = self.snapshot()
-
         self.assertEqual(code, 1)
         self.assertIn("REFUSING", out)
-        self.assertIn("team/profiles/ops/SOUL.md:1: names a withheld skill", out)
+        return out
+
+    def test_a_withheld_name_found_in_another_generated_file_refuses(self):
+        (self.hermes / "profiles" / "ops" / "SOUL.md").write_text(f"Load {SECRET_NAME} first.\n")
+
+        self.assertIn("team/profiles/ops/SOUL.md:1: names a withheld skill", self.refused())
+
+    def test_a_withheld_name_in_a_kept_skill_refuses(self):
+        # The one real case: another skill points at the withheld one.
+        self.skill("ops", "kept-skill", {"SKILL.md": f"# kept-skill\nSee {SECRET_NAME} too.\n"})
+
+        self.assertIn("team/profiles/ops/skills/general/kept-skill/SKILL.md:2: names a withheld skill",
+                      self.refused())
+
+    def test_a_withheld_name_in_a_config_refuses(self):
+        (self.hermes / "profiles" / "ops" / "config.yaml").write_text(f"model: m\nnote: {SECRET_NAME}\n")
+
+        self.assertIn("team/profiles/ops/config.yaml:2: names a withheld skill", self.refused())
+
+    def test_a_withheld_name_in_a_file_path_refuses(self):
+        self.skill("ops", "kept-skill", {f"references/{SECRET_NAME}.md": "nothing to see\n"})
+
+        self.assertIn(f"team/profiles/ops/skills/general/kept-skill/references/{SECRET_NAME}.md: "
+                      "path names a withheld skill", self.refused())
+
+    def test_a_withheld_name_in_a_different_case_refuses(self):
+        (self.hermes / "profiles" / "ops" / "SOUL.md").write_text("Load Build-Notes first.\n")
+
+        self.assertIn("team/profiles/ops/SOUL.md:1: names a withheld skill", self.refused())
 
     def test_a_name_that_only_contains_a_withheld_name_is_not_a_hit(self):
         self.skill("engineer", "notes", {"references/x.md": "learned on secretproj\n"})
