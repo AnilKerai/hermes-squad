@@ -361,6 +361,9 @@ approvals:
     - gh auth switch*
     - gh auth setup-git*
     - gh auth -*
+    - gh aw*
+    - gh stack*
+    - gh webhook*
 known_builtin_toolsets:
   cli:
     - browser
