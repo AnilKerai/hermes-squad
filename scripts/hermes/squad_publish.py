@@ -5,11 +5,13 @@ Used by `lead`, the only role allowed to publish; raw `git push` and `gh pr` are
 every role, so this script is the one way out and its rules are enforced here, in code:
 
   publish  push <branch> to origin under the same name and open (or reuse) one PR against the
-           repo's default branch. Refuses the default branch, `main` and `master` however they
-           are spelled (HEAD, origin/main, refs/heads/main, MAIN), refspec-like names (`+b`,
-           `a:b`), a dirty worktree, and a remote branch that is not an ancestor of the local
-           one. Pushes are plain `refs/heads/<b>:refs/heads/<b>` and nothing lands on the
-           default branch.
+           repo's default branch. Refuses an origin that is not a github.com repo, the default
+           branch, `main` and `master` however they are spelled (HEAD, origin/main,
+           refs/heads/main, MAIN), refspec-like names (`+b`, `a:b`), a dirty worktree, and a
+           remote branch that is not an ancestor of the local one. Pushes are plain
+           `refs/heads/<b>:refs/heads/<b>` and nothing lands on the default branch. Every gh
+           call names origin's OWNER/NAME, so a clone's `upstream` remote or default repo
+           (gh prefers `upstream` to `origin`) can never receive the PR or answer the lookups.
   cleanup  `git worktree remove` (git refuses dirty trees) the worktrees of finished cards.
            Branches are always kept.
 
@@ -34,6 +36,10 @@ import kanban_release_worktrees as krw  # noqa: E402
 
 TASK_ID = re.compile(r"[A-Za-z0-9_-]+")
 BRANCH_PREFIXES = ("refs/heads/", "refs/remotes/origin/", "origin/")
+# github.com remote URLs, https / scp-style ssh / ssh://, each with or without `.git`. The owner can't
+# start with `-`, so the OWNER/NAME handed to gh is never read as an option.
+GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                           r"(?P<repo>[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?)(?:\.git)?")
 
 
 class Refused(Exception):
@@ -81,13 +87,31 @@ def worktrees(repo: Path) -> list[tuple[str, str | None]]:
     return found
 
 
-def default_branch(repo: Path) -> str:
+def github_repo(url: str) -> str | None:
+    """OWNER/NAME from a github.com remote URL, or None for any other URL."""
+    m = GITHUB_REMOTE.fullmatch(url.strip())
+    return m["repo"] if m else None
+
+
+def origin_repo(repo: Path) -> str:
+    """OWNER/NAME of the GitHub repo `origin` points at."""
+    r = git(repo, "remote", "get-url", "origin", check=False)
+    url = r.stdout.strip() if r.returncode == 0 else ""
+    name = github_repo(url)
+    if not name:
+        shown = re.sub(r"(?<=://)[^/@]*@", "***@", url)  # never echo a token embedded in the URL
+        raise Refused(f"origin is not a GitHub repo: {shown or '(no origin remote)'}")
+    return name
+
+
+def default_branch(repo: Path, gh_repo: str) -> str:
     r = git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False)
     name = r.stdout.strip() if r.returncode == 0 else ""
     if name.startswith("origin/"):
         name = name[len("origin/"):]
     if not name:
-        r = run(["gh", "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+        # `gh repo view` takes the repository as an argument; it has no --repo flag.
+        r = run(["gh", "repo", "view", gh_repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
                 cwd=repo, check=False)
         name = r.stdout.strip() if r.returncode == 0 else ""
     if not name or name == "null":
@@ -101,12 +125,14 @@ def publish(repo: Path, branch: str, title: str, body_file: Path) -> str:
     if (not branch or branch.startswith(("+", "-")) or ":" in branch
             or any(c.isspace() for c in branch)):
         raise Refused(f"bad branch name {branch!r}")
+    # 1b. Which GitHub repo every gh call below targets; refuses before any fetch, push or gh call.
+    gh_repo = origin_repo(repo)
     # 2. Resolve the name, so HEAD, origin/b and refs/heads/b all become the real branch.
     typed = strip_prefix(branch)
     r = git(repo, "rev-parse", "--abbrev-ref", branch, check=False)
     resolved = strip_prefix(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else typed
     # 3. Never the default branch, whatever it is spelled as.
-    default = default_branch(repo)
+    default = default_branch(repo, gh_repo)
     protected = {default.lower(), "main", "master"}
     if typed.lower() in protected or resolved.lower() in protected:
         raise Refused(f"{branch} is protected (default branch {default}); nothing is published to it")
@@ -132,11 +158,12 @@ def publish(repo: Path, branch: str, title: str, body_file: Path) -> str:
     # 7. Push: same name both sides, no force, no upstream tracking.
     git(repo, "push", "origin", f"refs/heads/{b}:refs/heads/{b}")
     # 8. Reuse the open PR if there is one, so a retry is safe.
-    r = run(["gh", "pr", "list", "--head", b, "--state", "open", "--json", "url", "-q", ".[0].url"], cwd=repo)
+    r = run(["gh", "pr", "list", "--repo", gh_repo, "--head", b, "--state", "open", "--json", "url", "-q", ".[0].url"],
+            cwd=repo)
     existing = r.stdout.strip()
     if existing and existing != "null":
         return existing.splitlines()[-1]
-    r = run(["gh", "pr", "create", "--base", default, "--head", b, "--title", title,
+    r = run(["gh", "pr", "create", "--repo", gh_repo, "--base", default, "--head", b, "--title", title,
              "--body-file", str(Path(body_file).absolute())], cwd=repo)
     lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
     if not lines:

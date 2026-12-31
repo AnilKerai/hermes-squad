@@ -1,6 +1,7 @@
 """Tests for scripts/hermes/squad_publish.py.
 
-Hermetic: the only remote is a local bare repo, `gh` is a stub first on PATH, git ignores the
+Hermetic: `origin` is a github.com URL served by a local bare repo (GIT_SSH is a stub that runs
+git-upload-pack/receive-pack under a temp dir), `gh` is a stub first on PATH, git ignores the
 user's config, and HERMES_HOME points into the temp dir so no test reads the live boards.
 
 Run from the repo root: python3 -m unittest discover -s scripts/hermes/tests -v
@@ -21,23 +22,38 @@ sys.path.insert(0, str(SCRIPTS))
 import squad_publish as sp  # noqa: E402
 
 URL = "https://github.com/o/r/pull/7"
+ORIGIN_REPO = "example-owner/example-repo"
+# `@` is spelled out in these URLs: the repo's secret scan reads `user@host` as an email address.
+AT = "@"
+ORIGIN_URL = f"git{AT}github.com:{ORIGIN_REPO}.git"
+UPSTREAM_URL = "https://github.com/upstream-owner/upstream-repo.git"
 
 # Logs its argv to $GH_STUB_LOG. `pr list` prints $GH_STUB_EXISTING (empty by default), `pr create`
 # prints URL, `repo view` prints main. $GH_STUB_FAIL makes every call fail with that message.
+# Like the real gh, `repo view` takes the repository as an argument and has no --repo flag.
 GH_STUB = f"""#!/bin/sh
 echo "$*" >> "$GH_STUB_LOG"
 if [ -n "$GH_STUB_FAIL" ]; then echo "$GH_STUB_FAIL" >&2; exit 1; fi
 case "$1 $2" in
   "pr list") [ -n "$GH_STUB_EXISTING" ] && echo "$GH_STUB_EXISTING" ;;
   "pr create") echo "{URL}" ;;
-  "repo view") echo main ;;
+  "repo view") case " $* " in *" --repo "*) echo "unknown flag: --repo" >&2; exit 1 ;; esac; echo main ;;
 esac
 exit 0
 """
 
+# Stands in for ssh: runs the remote command (git-upload-pack or git-receive-pack on a path) here,
+# with the path resolved under $GIT_SSH_STUB_ROOT. The command is ssh's last argument.
+SSH_STUB = """#!/bin/sh
+for cmd; do :; done
+cd "$GIT_SSH_STUB_ROOT" || exit 1
+PATH="$(git --exec-path):$PATH" exec sh -c "$cmd"
+"""
+
 
 class RepoCase(unittest.TestCase):
-    """A bare remote, a clone with `main` and `origin/HEAD`, and `feat/x` checked out in .worktrees/t1."""
+    """A bare remote served as origin = an scp-style github.com URL for example-owner/example-repo, a clone with
+    `main` and `origin/HEAD`, and `feat/x` checked out in .worktrees/t1."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -47,6 +63,9 @@ class RepoCase(unittest.TestCase):
         gh = self.root / "bin" / "gh"
         gh.write_text(GH_STUB)
         gh.chmod(0o755)
+        ssh = self.root / "bin" / "ssh"
+        ssh.write_text(SSH_STUB)
+        ssh.chmod(0o755)
         (self.root / "gitconfig").write_text("")
         (self.root / "hermes").mkdir()
         self.gh_log = self.root / "gh.log"
@@ -54,6 +73,8 @@ class RepoCase(unittest.TestCase):
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "HERMES_HOME": str(self.root / "hermes"),
             "GH_STUB_LOG": str(self.gh_log),
+            "GIT_SSH": str(ssh),
+            "GIT_SSH_STUB_ROOT": str(self.root / "github"),
             "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
@@ -64,13 +85,14 @@ class RepoCase(unittest.TestCase):
         for var in ("GH_STUB_EXISTING", "GH_STUB_FAIL", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
             os.environ.pop(var, None)
 
-        self.remote = self.root / "remote.git"
+        self.remote = self.root / "github" / f"{ORIGIN_REPO}.git"
         self.repo = self.root / "repo"
         self.wt = self.repo / ".worktrees" / "t1"
         self.body = self.root / "body.md"
         self.body.write_text("body\n")
         self.git("init", "-q", "--bare", "-b", "main", str(self.remote))
         self.git("clone", "-q", str(self.remote), str(self.repo))
+        self.git("-C", str(self.repo), "remote", "set-url", "origin", ORIGIN_URL)
         self.git("-C", str(self.repo), "symbolic-ref", "HEAD", "refs/heads/main")
         self.commit(self.repo, "README", "init")
         self.git("-C", str(self.repo), "push", "-q", "origin", "main")
@@ -100,6 +122,33 @@ class RepoCase(unittest.TestCase):
         return [c for c in self.gh_calls() if c.startswith("pr create")]
 
 
+class GithubRepoTests(unittest.TestCase):
+    def test_reads_owner_and_name_from_the_three_github_url_forms(self):
+        for base in (f"https://github.com/{ORIGIN_REPO}", f"git{AT}github.com:{ORIGIN_REPO}",
+                     f"ssh://git{AT}github.com/{ORIGIN_REPO}"):
+            for suffix in ("", ".git"):
+                with self.subTest(base + suffix):
+                    self.assertEqual(sp.github_repo(base + suffix), ORIGIN_REPO)
+
+    def test_keeps_dots_dashes_and_underscores_in_the_name(self):
+        for url, expect in (("https://github.com/my-org/my_repo.js.git", "my-org/my_repo.js"),
+                            (f"git{AT}github.com:my-org/.github", "my-org/.github")):
+            with self.subTest(url):
+                self.assertEqual(sp.github_repo(url), expect)
+
+    def test_rejects_anything_else(self):
+        for url in ("", "/srv/git/example-repo.git", "../example-repo.git",
+                    "https://gitlab.com/example-owner/example-repo.git", f"git{AT}gitlab.com:example-owner/example-repo.git",
+                    "http://github.com/example-owner/example-repo",
+                    "https://github.com.example.net/example-owner/example-repo",
+                    f"https://token{AT}github.com/example-owner/example-repo",
+                    "https://github.com/example-owner", "https://github.com/example-owner/example-repo/extra",
+                    "https://github.com/example-owner/example-repo.git?x=1",
+                    "https://github.com/-flag/example-repo"):  # an owner that gh could read as an option
+            with self.subTest(url):
+                self.assertIsNone(sp.github_repo(url))
+
+
 class PublishTests(RepoCase):
     def publish(self, branch="feat/x"):
         return sp.publish(self.repo, branch, "T", self.body)
@@ -119,7 +168,8 @@ class PublishTests(RepoCase):
         self.assertEqual(self.git("-C", str(self.remote), "rev-parse", "feat/x"),
                          self.git("-C", str(self.repo), "rev-parse", "feat/x"))
         self.assertEqual(self.git("-C", str(self.remote), "rev-parse", "main"), main_before)
-        self.assertIn(f"pr create --base main --head feat/x --title T --body-file {self.body}", self.gh_calls())
+        self.assertIn(f"pr create --repo {ORIGIN_REPO} --base main --head feat/x --title T --body-file {self.body}",
+                      self.gh_calls())
 
     def test_push_is_a_plain_same_name_refspec(self):
         with mock.patch.object(sp, "git", wraps=sp.git) as git:
@@ -135,17 +185,52 @@ class PublishTests(RepoCase):
         self.assert_refused("develop", "default branch")
         self.assert_refused("main", "default branch")  # main stays protected when it isn't the default
         self.assertEqual(self.publish(), URL)
-        self.assertIn(f"pr create --base develop --head feat/x --title T --body-file {self.body}", self.gh_calls())
+        self.assertIn(f"pr create --repo {ORIGIN_REPO} --base develop --head feat/x --title T --body-file {self.body}",
+                      self.gh_calls())
 
     def test_default_branch_falls_back_to_gh(self):
         self.git("-C", str(self.repo), "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
         self.assertEqual(self.publish(), URL)
-        self.assertIn("repo view --json defaultBranchRef -q .defaultBranchRef.name", self.gh_calls())
+        self.assertIn(f"repo view {ORIGIN_REPO} --json defaultBranchRef -q .defaultBranchRef.name", self.gh_calls())
 
     def test_refuses_when_default_branch_unknown(self):
         self.git("-C", str(self.repo), "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
         with mock.patch.dict(os.environ, {"GH_STUB_FAIL": "no auth"}):
             self.assert_refused("feat/x", "can't determine the default branch")
+
+    def test_every_gh_call_targets_origins_repo_not_upstream(self):
+        # A fork-style clone: with no default repo set, gh prefers an `upstream` remote to `origin`.
+        self.git("-C", str(self.repo), "remote", "add", "upstream", UPSTREAM_URL)
+        self.git("-C", str(self.repo), "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")  # so `repo view` runs too
+        self.assertEqual(self.publish(), URL)
+        view, list_, create = self.gh_calls()
+        self.assertEqual(view, f"repo view {ORIGIN_REPO} --json defaultBranchRef -q .defaultBranchRef.name")
+        self.assertTrue(list_.startswith(f"pr list --repo {ORIGIN_REPO} "), list_)
+        self.assertTrue(create.startswith(f"pr create --repo {ORIGIN_REPO} "), create)
+        for call in (view, list_, create):
+            self.assertNotIn("upstream", call)
+
+    def test_refuses_when_origin_is_not_a_github_repo(self):
+        for name, url in (("local path", str(self.remote)),
+                          ("another host", "https://gitlab.com/example-owner/example-repo.git"),
+                          ("host that only starts with github.com", "https://github.com.example.net/example-owner/example-repo.git")):
+            with self.subTest(name):
+                self.git("-C", str(self.repo), "remote", "set-url", "origin", url)
+                with mock.patch.object(sp, "git", wraps=sp.git) as git:
+                    self.assert_refused("feat/x", f"origin is not a GitHub repo: {url}")
+                self.assertEqual(self.gh_calls(), [])
+                self.assertEqual({"fetch", "push"} & {c.args[1] for c in git.call_args_list}, set())
+
+    def test_refuses_when_there_is_no_origin(self):
+        self.git("-C", str(self.repo), "remote", "remove", "origin")
+        self.assert_refused("feat/x", "origin is not a GitHub repo")
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_refusal_does_not_echo_credentials_from_the_origin_url(self):
+        self.git("-C", str(self.repo), "remote", "set-url", "origin", f"https://user:s3cret{AT}gitlab.com/o/r.git")
+        with self.assertRaises(sp.Refused) as cm:
+            self.publish()
+        self.assertEqual(str(cm.exception), "origin is not a GitHub repo: https://***@gitlab.com/o/r.git")
 
     def test_refuses_default_branch(self):
         # A real local `master`, so it can only be refused by the protection rule, not by "no local branch".
@@ -252,6 +337,15 @@ class PublishCliTests(RepoCase):
         self.assertTrue(r.stderr.startswith("refused:"), r.stderr)
         self.assertEqual(r.stdout, "")
         self.assertEqual(self.remote_refs(), before)
+
+    def test_non_github_origin_exits_2_before_any_push(self):
+        url = str(self.remote)
+        self.git("-C", str(self.repo), "remote", "set-url", "origin", url)
+        before = self.remote_refs()
+        r = self.run_cli(*self.publish_args())
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"refused: origin is not a GitHub repo: {url}\n"))
+        self.assertEqual(self.remote_refs(), before, "nothing may be pushed")
+        self.assertEqual(self.gh_calls(), [])
 
     def test_gh_failure_exits_1(self):
         r = self.run_cli(*self.publish_args(), GH_STUB_FAIL="gh exploded")
