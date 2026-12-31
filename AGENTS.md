@@ -34,7 +34,7 @@ hermes kanban --board <repo> create "<title>" --body-file card.md --assignee lea
 hermes kanban --board research create "<title>" --body-file card.md --assignee pm --workspace dir:~/git/research
 ```
 
-The card body is the only brief a worker gets: state the goal, constraints, and how to verify the result. When a feature is done, `lead` pushes its final branch and opens one PR through `~/.hermes/scripts/squad_publish.py`, which refuses the default branch and force-pushes. No other role can push, and no role merges: humans merge the PR.
+The card body is the only brief a worker gets: state the goal, constraints, and how to verify the result. When a feature is done, `lead` pushes its final branch and opens one PR through `~/.hermes/scripts/squad_publish.py`, which refuses the default branch and force-pushes. No other role is allowed to push and no role is allowed to merge (a guard against slips, not a lock: see "What is enforced" below). Humans merge the PR.
 
 ## What is enforced, and what is only instructed
 
@@ -42,9 +42,10 @@ These are guards against slips, not a security boundary. Every role runs as your
 
 **Enforced** by each role's `approvals.deny` (Hermes refuses the command even with `approvals.mode: off`), for all seven roles unless noted:
 - `git push`, also with options before it (`git -C <path> push`, `git -c … push`, `git --no-pager push`).
-- `gh repo create`, `fork`, `edit`, `delete`, `rename`, `archive`, `unarchive`, `deploy-key`, `sync`.
+- `gh repo create` (and its alias `new`), `fork`, `edit`, `delete`, `rename`, `archive`, `unarchive`, `deploy-key`, `sync`.
 - Every `gh api` write: `-X`/`--method` in any position, `-f`/`-F`/`--field`/`--raw-field`/`--input` (gh sends a POST when it has fields), and any `gh api` command naming `graphql`.
-- `gh pr *` for every role except `lead`. `lead` keeps `gh pr view`, `list`, `diff`, `checks`, `status`, `checkout`, and is denied `create`, `merge`, `edit`, `close`, `reopen`, `review`, `ready`, `comment`, `update-branch`, `revert`, `lock`, `unlock` and any `gh pr` with a flag before the subcommand.
+- A flag straight after `gh` or after `gh repo` (`gh -R <repo> pr merge 1`, `gh -X PUT api …`, `gh --visibility public repo edit …`, `gh repo --public create …`). gh reads a subcommand's flags there, so every other `gh` glob, the older `gh workflow run`/`gh secret`/`gh variable set` ones included, would miss it.
+- `gh pr *` for every role except `lead`. `lead` keeps `gh pr view`, `list`, `diff`, `checks`, `status`, `checkout`, and is denied `create` (and its alias `new`), `merge`, `edit`, `close`, `reopen`, `review`, `ready`, `comment`, `update-branch`, `revert`, `lock`, `unlock` and any `gh pr` with a flag before the subcommand.
 
 `lead` publishes through `squad_publish.py`, which runs `git push` and `gh pr create` as subprocesses the globs never see. The script itself refuses the default branch, refspec-like names, dirty worktrees and non-fast-forward pushes, and never merges (`scripts/hermes/tests/test_squad_publish.py`).
 
@@ -52,9 +53,9 @@ These are guards against slips, not a security boundary. Every role runs as your
 
 **What the tests prove.** `scripts/hermes/tests/test_deny_lists.py` runs that matcher, imported from the installed Hermes, over every role's list: the writes that must be denied (plain, chained and wrapped), the reads that must stay allowed, and the costs below. `scripts/check_squad.sh` fails when a repo copy lacks a required entry and warns when a live profile does.
 
-**Costs.** A glob can't tell an argument from a flag, so these reads are denied too (the tests pin them): `gh api -X GET …`, any `gh api` command with `graphql` in it (queries and repo names included), `gh pr -R <repo> view` for `lead`, and `git -C <path>`, `git -c …` or `git --…` commands with ` push` anywhere after the option (`git -C /tmp/r commit -m "never push main"`, `git --no-pager log --grep push`).
+**Costs.** A glob can't tell an argument from a flag, so these reads are denied too (the tests pin them): `gh api -X GET …`, any `gh api` command with `graphql` in it (queries and repo names included), `gh pr -R <repo> view` for `lead`, `gh --version`, `gh --help`, `gh repo --help`, `gh -R <repo> issue list` and any other `gh` or `gh repo` command with a flag in that position (put the flag after the subcommand: `gh issue list -R <repo>`), and `git -C <path>`, `git -c …` or `git --…` commands with ` push` anywhere after the option (`git -C /tmp/r commit -m "never push main"`, `git --no-pager log --grep push`).
 
-**Not covered** (probed by hand against v1.1.2, not tested): the matcher reads command words, not what they run. `xargs git push`, `find -exec git push`, `git submodule foreach git push`, `git subtree push`, `git send-pack`, a git alias (`git -c alias.p=push p`), a script or `python -c` that pushes, `curl` with the token, and other `gh` writes (`gh issue`, `gh release`, `gh gist`, `gh alias`) all get through.
+**Not covered** (probed by hand against v1.1.2, not tested): the matcher reads command words, not what they run. `xargs git push`, `find -exec git push`, `git submodule foreach git push`, `git subtree push`, `git send-pack`, a git alias (`git -c alias.p=push p`), a script or `python -c` that pushes, `curl` with the token, repeated combined short flags on `gh api` (`gh api -iiX PUT …`), `gh repo autolink`, and other `gh` writes (`gh issue`, `gh release`, `gh gist`, `gh alias`) all get through.
 
 **Only instructed** (SOULs and cards, nothing checks it): everything outside the lists above, such as `lead` not building or testing and the reviewer not editing code.
 
