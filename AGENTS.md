@@ -86,7 +86,7 @@ Every command in `gh help reference` (gh 2.108.0) that the rule above covers is 
 - `gh co`: gh's built-in alias for `gh pr checkout`, so every role can check out a PR locally even where `gh pr *` is denied.
 - `gh event subscription create` and `delete`: subscriptions are private to the account, expire after 24 hours and post nothing.
 - `gh preview prompter`: runs locally.
-- The hidden commands `gh help reference` leaves out that no deny entry covers. The list is every `Hidden: true` command under `pkg/cmd` plus the official-extension stubs in `pkg/extensions/official.go`, read at cli/cli v2.108.0 (the stubs and `gh codespace select` are denied, above):
+- Hidden commands, which `gh help reference` leaves out. The list is every `Hidden: true` command under `pkg/cmd` plus the official-extension stubs in `pkg/extensions/official.go`, read at cli/cli v2.108.0. The three stubs are denied (above), and so is `gh codespace select`, with its group; the rest stay allowed:
   - `gh credits`, `gh repo credits`, `gh version` and `gh attestation inspect`: local or read-only. `gh auth git-credential` is git's credential helper: it hands git the token, as `gh auth token` does.
   - `gh actions`: help text only.
   - `gh accessibility` (alias `gh a11y`): help text; `--web` opens a browser.
