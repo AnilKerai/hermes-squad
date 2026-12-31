@@ -1,5 +1,6 @@
 """Tests for scripts/snapshot_team.py: skills that match a pattern in .snapshot-exclude.local stay out
-of team/ (and out of its index), and the snapshot refuses to run without that file.
+of team/ (and out of its index), the snapshot refuses to run without that file, and the helper-script
+copy leaves out the owner's personal scripts.
 
 Hermetic: the repo, the Hermes home and the skills are temp trees, and the module's REPO, TEAM,
 HERMES and PROFILES are pointed at them. No HERMES_HOME is set and `hermes` is never run, so
@@ -277,6 +278,28 @@ class ExcludeTest(SnapshotCase):
             self.snapshot()
 
         self.assertIn(f"{EXCLUDE} line 2", str(cm.exception))
+
+
+class ScriptsCopyTest(SnapshotCase):
+    """The helper-script copy leaves out the owner's personal scripts in ~/.hermes/scripts."""
+
+    PERSONAL = ("handbook_linkcheck.py", "last30days_leads.sh", "aie_code_watch.py", "qcon_sf_watch.py")
+    SQUAD = ("squad_publish.py", "kanban_repo_boards.py", "kanban-goal-card.sh")
+    HOME_PATH = "/Users" + "/example-user/notes"   # split, so the repo scan doesn't flag this file
+
+    def test_the_owners_personal_scripts_stay_out_and_the_squads_come_along(self):
+        scripts = self.hermes / "scripts"
+        for name in self.PERSONAL:
+            (scripts / name).write_text(f"cd {self.HOME_PATH}\n")
+        for name in self.SQUAD:
+            (scripts / name).write_text("cd ~/notes\n")
+        self.exclude_file("secretproj")
+
+        code, _ = self.snapshot()
+
+        self.assertEqual(code, 0, "a personal script holding an absolute home path would make the scan refuse")
+        copied = sorted(p.name for p in (self.repo / "scripts" / "hermes").iterdir())
+        self.assertEqual(copied, sorted(self.SQUAD))
 
 
 class FailClosedTest(SnapshotCase):
